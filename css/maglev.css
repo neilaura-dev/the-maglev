@@ -143,51 +143,51 @@ html, body {
 
 /* ===== Dock Kokpit Bawah ===== */
 #kokpit {
-  position: fixed; bottom: max(8px, env(safe-area-inset-bottom)); left: max(10px, env(safe-area-inset-left));
-  right: max(10px, env(safe-area-inset-right)); z-index: 20;
-  display: grid; grid-template-columns: minmax(150px, 195px) 1fr auto; gap: 8px; align-items: end;
+  position: fixed; bottom: max(6px, env(safe-area-inset-bottom)); left: max(8px, env(safe-area-inset-left));
+  right: max(8px, env(safe-area-inset-right)); z-index: 20;
+  display: grid; grid-template-columns: minmax(150px, 196px) 1fr auto; gap: 6px; align-items: end;
   pointer-events: none;
 }
 #kokpit > * { pointer-events: auto; }
 
 .spedo-kartu {
   background: var(--panel); backdrop-filter: blur(12px);
-  border: 1px solid var(--line); border-radius: 16px; padding: 8px 12px;
-  display: flex; flex-direction: column; gap: 4px;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.42);
+  border: 1px solid var(--line); border-radius: 14px; padding: 6px 10px;
+  display: flex; flex-direction: column; gap: 3px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.42);
 }
 .spedo-atas { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
 .spedo-nilai {
-  font-family: var(--font-mono); font-size: 32px; font-weight: 800; line-height: 1;
+  font-family: var(--font-mono); font-size: 28px; font-weight: 800; line-height: 1;
   color: #f0f9ff; text-shadow: 0 0 18px rgba(34, 211, 238, 0.4);
 }
-.spedo-unit { font-size: 10.5px; color: var(--cyan); font-weight: 700; }
-.spedo-bar { height: 6px; border-radius: 99px; background: rgba(148, 163, 184, 0.22); overflow: hidden; }
+.spedo-unit { font-size: 10px; color: var(--cyan); font-weight: 700; }
+.spedo-bar { height: 5px; border-radius: 99px; background: rgba(148, 163, 184, 0.22); overflow: hidden; }
 .spedo-bar-isi {
   height: 100%; width: 0%; background: linear-gradient(90deg, #38bdf8, #22d3ee 55%, #f59e0b 85%, #fb7185);
   transition: width 0.12s linear;
 }
-.spedo-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; font-size: 10px; color: var(--muted); }
-.spedo-grid b { font-family: var(--font-mono); color: var(--text); font-size: 10.5px; }
+.spedo-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 6px; font-size: 9.5px; color: var(--muted); }
+.spedo-grid b { font-family: var(--font-mono); color: var(--text); font-size: 10px; }
 
 /* Panel kontrol notch */
 .kontrol-kartu {
   background: var(--panel); backdrop-filter: blur(12px);
-  border: 1px solid var(--line); border-radius: 16px; padding: 8px 10px;
-  display: flex; flex-direction: column; gap: 6px;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.42);
+  border: 1px solid var(--line); border-radius: 14px; padding: 6px 8px;
+  display: flex; flex-direction: column; gap: 5px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.42);
 }
 .status-kendali {
-  font-size: 10.5px; font-weight: 700; color: #bae6fd;
+  font-size: 10px; font-weight: 700; color: #bae6fd;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   padding: 0 2px;
 }
-.notch-baris { display: flex; align-items: center; gap: 5px; flex-wrap: nowrap; overflow-x: auto; }
+.notch-baris { display: flex; align-items: center; gap: 3px; flex-wrap: nowrap; overflow-x: auto; }
 .notch-btn {
-  flex: 1 0 auto; height: 34px; border-radius: 9px; border: 1px solid rgba(148, 163, 184, 0.25);
+  flex: 1 0 auto; height: 30px; border-radius: 8px; border: 1px solid rgba(148, 163, 184, 0.25);
   background: rgba(15, 23, 42, 0.78); color: var(--muted); font-family: var(--font-body);
-  font-size: 10.5px; font-weight: 800; cursor: pointer; transition: all 0.12s;
-  padding: 0 9px; white-space: nowrap;
+  font-size: 10px; font-weight: 800; cursor: pointer; transition: all 0.12s;
+  padding: 0 6px; white-space: nowrap;
 }
 .notch-btn:active { transform: scale(0.95); }
 .notch-btn.aktif.rem { background: #b45309; border-color: #fbbf24; color: #fff; box-shadow: 0 0 12px rgba(251, 191, 36, 0.45); }

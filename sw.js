@@ -1,5 +1,5 @@
 /* sw.js — Service Worker Network-First untuk The Maglev (selalu ambil versi terbaru saat online) */
-var CACHE = 'the-maglev-v6';
+var CACHE = 'the-maglev-v7';
 var CORE = [
   './',
   './index.html',

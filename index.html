@@ -12,8 +12,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Space+Grotesk:wght@700&display=swap">
-<link rel="stylesheet" href="css/maglev.css?v=6">
-<link rel="stylesheet" href="css/panel.css?v=6">
+<link rel="stylesheet" href="css/maglev.css?v=7">
+<link rel="stylesheet" href="css/panel.css?v=7">
 </head>
 <body>
 <div id="app">
@@ -33,7 +33,6 @@
       <div class="hud-jam">
         <span id="h-jam">07:00:00</span>
         <span id="h-tz" class="tz-pill">WIB</span>
-        <span id="h-spd" class="tz-pill">1×</span>
       </div>
       <div id="h-cuaca" class="hud-cuaca">Sen, 5 Jan 2026 · ☀️ 29°C</div>
     </div>
@@ -79,33 +78,35 @@
       </div>
       <div class="spedo-bar"><div id="sp-bar" class="spedo-bar-isi"></div></div>
       <div class="spedo-grid">
-        <span>Batas: <b id="sp-batas">300 km/j</b></span>
-        <span>Daya: <b id="sp-mw">0.0 MW</b></span>
-        <span>Nyaman: <b id="sp-nyaman">100%</b></span>
-        <span>Mode: <b>HSR/Maglev</b></span>
+        <span title="Batas kecepatan aman pada jalur dan cuaca saat ini">Batas Jalur: <b id="sp-batas">300 km/j</b></span>
+        <span title="Daya listrik yang ditarik (+) atau dikembalikan saat mengerem (-)">Listrik: <b id="sp-mw">0.0 MW</b></span>
+        <span title="Kenyamanan penumpang (turun jika overspeed, rem darurat, atau lewat peron)">Kenyamanan: <b id="sp-nyaman">100%</b></span>
+        <span title="Estimasi jarak pengereman dari kecepatan saat ini">Jarak Rem: <b id="sp-rem">0.0 km</b></span>
       </div>
     </div>
 
     <div class="kontrol-kartu">
-      <div id="status-kendali" class="status-kendali">Siap di stasiun — pilih jadwal dinas pada menu Rute</div>
-      <div class="notch-baris" role="group" aria-label="Tuas traksi dan pengereman kereta">
-        <button class="notch-btn" data-notch="-5" type="button">Rem Darurat</button>
-        <button class="notch-btn" data-notch="-4" type="button">Rem Penuh</button>
-        <button class="notch-btn" data-notch="-2" type="button">Rem Sedang</button>
+      <div id="status-kendali" class="status-kendali">Siap di stasiun — pilih rute pada menu Rute untuk memulai dinas</div>
+      <div class="notch-baris" role="group" aria-label="Tuas pengereman dan 5 tingkat traksi">
+        <button class="notch-btn" data-notch="-5" type="button">Darurat</button>
+        <button class="notch-btn" data-notch="-3" type="button">Rem 3</button>
+        <button class="notch-btn" data-notch="-2" type="button">Rem 2</button>
+        <button class="notch-btn" data-notch="-1" type="button">Rem 1</button>
         <button class="notch-btn aktif netral" data-notch="0" type="button">Netral</button>
-        <button class="notch-btn" data-notch="3" type="button">Traksi 50%</button>
-        <button class="notch-btn" data-notch="5" type="button">Traksi 100%</button>
+        <button class="notch-btn" data-notch="1" type="button">20%</button>
+        <button class="notch-btn" data-notch="2" type="button">40%</button>
+        <button class="notch-btn" data-notch="3" type="button">60%</button>
+        <button class="notch-btn" data-notch="4" type="button">80%</button>
+        <button class="notch-btn" data-notch="5" type="button">100%</button>
       </div>
       <div class="aksi-baris">
         <button id="btn-berangkat" class="pill-btn utama" type="button">🚄 Pilih Rute</button>
-        <button id="btn-batal" class="pill-btn bahaya" type="button" hidden>⏹ Batalkan</button>
-        <button id="btn-ato" class="pill-btn" type="button">ATC Otomatis</button>
-        <button id="btn-afb-kurang" class="pill-btn" type="button" title="Turunkan Target Kecepatan AFB">−20</button>
-        <button id="btn-afb-info" class="pill-btn" type="button" title="Aktifkan Cruise Control AFB">AFB 200 km/j</button>
-        <button id="btn-afb-tambah" class="pill-btn" type="button" title="Naikkan Target Kecepatan AFB">+20</button>
+        <button id="btn-arah" class="pill-btn" type="button" title="Ubah arah saat kereta berhenti (0 km/j)">Arah: Maju</button>
+        <button id="btn-afb-kurang" class="pill-btn" type="button" title="Turunkan batas kecepatan kruis AFB">−20</button>
+        <button id="btn-afb-info" class="pill-btn" type="button" title="Tahan kecepatan konstan (tidak mengerem otomatis di stasiun)">Kruis 200 km/j</button>
+        <button id="btn-afb-tambah" class="pill-btn" type="button" title="Naikkan batas kecepatan kruis AFB">+20</button>
         <button id="btn-klakson" class="pill-btn" type="button">📯 Klakson</button>
-        <button class="pill-btn spd-btn aktif" data-spd="1" type="button">1×</button>
-        <button class="pill-btn spd-btn" data-spd="2" type="button">2×</button>
+        <button id="btn-panduan" class="pill-btn" type="button">ℹ️ Panduan</button>
       </div>
     </div>
 
@@ -388,17 +389,17 @@
 <script src="js/data/oseania_pasifik.js"></script>
 <script src="js/data/kepulauan_dunia.js"></script>
 <script src="js/data/rute.js"></script>
-<script src="js/data/armada_maglev.js"></script>
+<script src="js/data/armada_maglev.js?v=7"></script>
 <!-- Engine Simulasi & Renderer -->
-<script src="js/inti/kalender.js?v=6"></script>
-<script src="js/inti/cuaca.js?v=6"></script>
-<script src="js/inti/simpan.js?v=6"></script>
-<script src="js/inti/suara.js?v=6"></script>
-<script src="js/ekonomi/uang.js?v=6"></script>
-<script src="js/kereta/rute_rail.js?v=6"></script>
-<script src="js/kereta/fisika.js?v=6"></script>
-<script src="js/karier/mode_karier.js?v=6"></script>
-<script src="js/render/adegan.js?v=6"></script>
-<script src="js/main.js?v=6"></script>
+<script src="js/inti/kalender.js?v=7"></script>
+<script src="js/inti/cuaca.js?v=7"></script>
+<script src="js/inti/simpan.js?v=7"></script>
+<script src="js/inti/suara.js?v=7"></script>
+<script src="js/ekonomi/uang.js?v=7"></script>
+<script src="js/kereta/rute_rail.js?v=7"></script>
+<script src="js/kereta/fisika.js?v=7"></script>
+<script src="js/karier/mode_karier.js?v=7"></script>
+<script src="js/render/adegan.js?v=7"></script>
+<script src="js/main.js?v=7"></script>
 </body>
 </html>

@@ -127,9 +127,23 @@
     }
   }
 
-  function drawTerrain(medan, cuaca, elev) {
+  /* Hitung posisi vertikal rel dinamis agar SELALU di atas dock kokpit bawah & tidak pernah tertutup bar! */
+  function hitungRailY() {
+    var dock = document.getElementById('kokpit');
+    var dockH = (dock && !dock.hidden) ? dock.offsetHeight : 0;
+    var hud = document.getElementById('hud-atas');
+    var hudH = (hud && !hud.hidden) ? hud.offsetHeight : 54;
+    var usableBot = H - dockH - 26;
+    var usableTop = hudH + 74;
+    if (dockH > 0) {
+      return Math.max(usableTop + 44, Math.min(H * 0.56, usableBot));
+    }
+    return H * 0.58;
+  }
+
+  function drawTerrain(medan, cuaca, elev, railY) {
     var night = elev < -4;
-    var horizon = H * 0.61;
+    var horizon = Math.min(H * 0.56, railY - 12);
     var winter = cuaca.musimId === 'dingin' || cuaca.jenis === 'salju';
 
     // Layer 1: Pegunungan / bukit jauh
@@ -219,8 +233,7 @@
     }
   }
 
-  function drawViaduct(elev, isMaglev, inTunnel) {
-    var railY = H * 0.655;
+  function drawViaduct(elev, isMaglev, inTunnel, railY) {
     var pSpacing = 140;
     var pOff = (scrollKm * 980) % pSpacing;
     var night = elev < -4 || inTunnel;
@@ -305,30 +318,46 @@
     var km = trip.rute.km;
     var d = trip.jarakKm;
 
-    // Kanopi stasiun keberangkatan (0..2.2 km) atau kedatangan (sisa 0..2.2 km)
+    // Kanopi stasiun keberangkatan (0..2.2 km) atau kedatangan (sekitar km tujuan, termasuk saat terlewat!)
     var stOff = null;
     var stLabel = '';
+    var isTujuan = false;
     if (d < 2.2) {
       stOff = -d * 520;
       stLabel = trip.rute.dari.nama;
-    } else if (km - d < 2.2) {
-      stOff = (km - d) * 520;
+    } else if (Math.abs(km - d) < 2.4) {
+      stOff = (km - d) * 520; // positif di kanan (depan kereta), negatif di kiri (SUDAH TERLEWAT!)
       stLabel = trip.rute.ke.nama;
+      isTujuan = true;
     }
     if (stOff != null) {
-      var sx = W * 0.5 - 260 + stOff;
-      ctx.fillStyle = 'rgba(15,32,52,0.88)';
+      var headX = W * 0.64;
+      var sx = headX - 260 + stOff;
+      ctx.fillStyle = 'rgba(15,32,52,0.90)';
       ctx.fillRect(sx, railY - 96, 520, 14);
-      ctx.fillStyle = 'rgba(34,211,238,0.65)';
-      ctx.fillRect(sx, railY - 82, 520, 3);
+      ctx.fillStyle = isTujuan ? (trip.lewatPeron ? '#fb7185' : '#34d399') : 'rgba(34,211,238,0.65)';
+      ctx.fillRect(sx, railY - 82, 520, 3.5);
       for (var px = sx + 30; px < sx + 500; px += 110) {
         ctx.fillStyle = 'rgba(71,95,120,0.8)';
         ctx.fillRect(px, railY - 80, 6, 80);
       }
+      // Garis batas berhenti peron tujuan (TITIK HENTI ±180m)
+      if (isTujuan) {
+        var stopX = headX + stOff;
+        ctx.fillStyle = trip.diZonaPeron ? 'rgba(52,211,153,0.28)' : 'rgba(251,191,36,0.22)';
+        ctx.fillRect(stopX - 94, railY - 78, 188, 78);
+        ctx.strokeStyle = trip.diZonaPeron ? '#34d399' : '#fbbf24';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(stopX, railY - 78); ctx.lineTo(stopX, railY + 4); ctx.stroke();
+        ctx.fillStyle = trip.diZonaPeron ? '#6ee7b7' : '#fde68a';
+        ctx.font = 'bold 10px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('▼ TITIK HENTI PERON ▼', stopX, railY - 64);
+      }
       ctx.fillStyle = '#e0f2fe';
-      ctx.font = 'bold 13px "Space Grotesk", sans-serif';
+      ctx.font = 'bold 12.5px "Space Grotesk", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(stLabel, sx + 260, railY - 104);
+      ctx.fillText(stLabel, sx + 260, railY - 102);
       ctx.textAlign = 'left';
     }
 
@@ -538,18 +567,19 @@
   function render(S, cuaca, mat, dtReal) {
     if (!ctx) return;
     var vKmh = S && S.trip && S.trip.aktif ? S.trip.vKmh : 0;
-    var skala = (S && S.waktu && S.waktu.skala === 2) ? 2 : 1;
-    scrollKm += (vKmh / 3600) * dtReal * skala * 2.2;
-    if (!S || !S.trip) scrollKm += dtReal * 0.015 * skala;
+    var arah = (S && S.trip && S.trip.arah === -1) ? -1 : 1;
+    scrollKm += (vKmh / 3600) * dtReal * 2.2 * arah;
+    if (!S || !S.trip) scrollKm += dtReal * 0.015;
 
     var nowSec = performance.now() / 1000;
     var medan = (S && S.trip && S.trip.rute.medan) || (S && S.posisi && S.posisi.medan) || 'kota';
     var armada = g.MAG_ARMADA.cari(S ? S.armadaAktif : 'hsr_e250');
     var inTunnel = !!(S && S.trip && S.trip.segmenAktif && S.trip.segmenAktif.terowongan);
+    var railY = hitungRailY();
 
     drawSky(mat, cuaca, nowSec);
-    if (!inTunnel) drawTerrain(medan, cuaca, mat.elevasi);
-    var railY = drawViaduct(mat.elevasi, armada.tipe === 'maglev', inTunnel);
+    if (!inTunnel) drawTerrain(medan, cuaca, mat.elevasi, railY);
+    drawViaduct(mat.elevasi, armada.tipe === 'maglev', inTunnel, railY);
     if (S && S.trip && !inTunnel) drawStationAndBorder(railY, S.trip);
     drawTrain(railY, S || {}, armada, mat.elevasi, nowSec, inTunnel);
     if (!inTunnel) drawWeatherFX(cuaca, nowSec, vKmh);
