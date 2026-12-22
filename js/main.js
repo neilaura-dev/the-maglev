@@ -122,9 +122,11 @@
   }
 
   function formatJam(menit) {
-    var m = ((Math.floor(menit) % 1440) + 1440) % 1440;
-    var hh = Math.floor(m / 60), mm = m % 60;
-    return (hh < 10 ? '0' : '') + hh + ':' + (mm < 10 ? '0' : '') + mm;
+    var totalDetik = ((Math.floor((menit || 0) * 60) % 86400) + 86400) % 86400;
+    var hh = Math.floor(totalDetik / 3600);
+    var mm = Math.floor((totalDetik % 3600) / 60);
+    var ss = totalDetik % 60;
+    return (hh < 10 ? '0' : '') + hh + ':' + (mm < 10 ? '0' : '') + mm + ':' + (ss < 10 ? '0' : '') + ss;
   }
 
   function formatTanggal(hari) {
@@ -170,6 +172,8 @@
 
     $('h-jam').textContent = formatJam(S.waktu.menit);
     $('h-tz').textContent = env.tzLbl;
+    var spdEl = $('h-spd');
+    if (spdEl) spdEl.textContent = S.waktu.skala + '×';
     $('h-cuaca').textContent = formatTanggal(S.waktu.hari) + ' · ' + env.cuaca.ikon + ' ' + env.cuaca.suhu + '°C · ' + env.cuaca.musim;
 
     $('h-saldo').textContent = g.MAG_UANG.formatLokal(S.uang.bankRp, neg);
@@ -185,6 +189,13 @@
       var sisa = Math.max(0, t.rute.km - t.jarakKm);
       $('rs-judul').textContent = t.rute.dari.bendera + ' ' + t.rute.dari.kota + ' → ' + t.rute.ke.bendera + ' ' + t.rute.ke.kota;
       $('rs-km').textContent = sisa.toFixed(1) + ' / ' + t.rute.km + ' km';
+      var zonaEl = $('rs-zona');
+      if (zonaEl) {
+        var seg = t.segmenAktif || { nama: 'Jalur Utama', batasV: armada.vMax };
+        var zTeks = (seg.terowongan ? '🚇 ' : seg.pendekatan ? '⚠️ ' : '🛤️ ') + seg.nama + ' · Batas ' + (t.batasAman || seg.batasV) + ' km/j';
+        if (sisa < 15) zTeks += ' · Panduan Rem: ' + (t.batasPanduan || 0) + ' km/j';
+        zonaEl.textContent = zTeks;
+      }
       $('rs-fill').style.width = pct.toFixed(1) + '%';
       var bm = $('rs-border');
       if (t.rute.lintasNegara) { bm.hidden = false; bm.style.left = (t.rute.batasFraksi * 100) + '%'; }
@@ -217,8 +228,9 @@
     $('sp-nyaman').textContent = (S.trip ? Math.round(S.trip.nyaman) : 100) + '%';
     $('sp-seri').textContent = armada.kode;
 
-    // Highlight kontrol gas/rem bahasa Indonesia yang jelas
+    // Highlight tuas traksi / rem profesional
     var notchAktif = S.trip ? S.trip.notch : 0;
+    var modeKendali = (S.trip && S.trip.mode) || (S.trip && S.trip.ato ? 'ato' : 'manual');
     var mappedBtn = notchAktif === -5 ? -5 : notchAktif <= -3 ? -4 : notchAktif < 0 ? -2 : notchAktif === 0 ? 0 : notchAktif <= 3 ? 3 : 5;
     document.querySelectorAll('.notch-btn').forEach(function (btn) {
       var val = parseInt(btn.dataset.notch, 10);
@@ -235,17 +247,25 @@
     var skEl = $('status-kendali');
     if (skEl) {
       if (!S.trip || !S.trip.aktif) {
-        skEl.textContent = '📍 Di ' + S.posisi.nama + ' (' + (S.posisi.koridorNama || S.posisi.namaNeg) + ') · Tekan "🚄 Pilih Tujuan" untuk berangkat!';
-      } else if (S.trip.ato) {
-        var aksiAto = notchAktif < 0 ? 'Mengerem halus & isi ulang listrik' : notchAktif === 0 ? 'Meluncur menjaga kecepatan' : 'Melaju otomatis';
-        skEl.textContent = '🤖 Otomatis AKTIF · ' + aksiAto + ' ke ' + S.trip.rute.ke.kota + ' (klik tombol gas/rem untuk manual)';
+        skEl.textContent = 'Stasiun ' + S.posisi.nama.replace(/^Stasiun\s+/i, '') + ' (' + (S.posisi.koridorNama || S.posisi.namaNeg) + ') · Pilih rute pada menu Rute untuk memulai dinas';
+      } else if (modeKendali === 'ato') {
+        var aksiAto = notchAktif < 0 ? 'Pengereman regeneratif otomatis' : notchAktif === 0 ? 'Netral / melambat' : 'Kendali traksi otomatis';
+        skEl.textContent = 'ATC Otomatis · ' + aksiAto + ' · Batas jalur ' + (S.trip.batasAman || armada.vMax) + ' km/j';
+      } else if (modeKendali === 'afb') {
+        skEl.textContent = 'Kruis AFB · Target ' + Math.round(S.trip.targetKmh || 0) + ' km/j · Batas jalur ' + (S.trip.batasAman || armada.vMax) + ' km/j';
       } else {
-        var aksiMan = notchAktif === -5 ? '🛑 Rem darurat!' : notchAktif < 0 ? '◀ Mengerem & isi ulang listrik (Regen)' : notchAktif === 0 ? '⏸ Meluncur bebas' : notchAktif >= 4 ? '▶▶ Gas penuh!' : '▶ Melaju sedang';
+        var aksiMan = notchAktif === -5 ? 'Rem Darurat aktif' : notchAktif <= -4 ? 'Rem Penuh (Regeneratif)' : notchAktif < 0 ? 'Rem Sedang (Regeneratif)' : notchAktif === 0 ? 'Netral (0 MW — perlambatan alami)' : notchAktif <= 3 ? 'Traksi 50% (efisiensi tinggi, ~' + Math.round(armada.vMax * 0.75) + ' km/j)' : 'Traksi 100% (daya penuh hingga ' + armada.vMax + ' km/j)';
         skEl.textContent = 'Manual · ' + aksiMan;
       }
     }
 
-    $('btn-ato').classList.toggle('aktif', !!(S.trip && S.trip.ato));
+    $('btn-ato').classList.toggle('aktif', modeKendali === 'ato');
+    var afbBtn = $('btn-afb-info');
+    if (afbBtn) {
+      var tKmh = (S.trip && typeof S.trip.targetKmh === 'number') ? S.trip.targetKmh : Math.round(armada.vMax * 0.7 / 20) * 20;
+      afbBtn.textContent = 'AFB ' + tKmh + ' km/j';
+      afbBtn.classList.toggle('aktif', modeKendali === 'afb');
+    }
     $('btn-berangkat').hidden = !!(S.trip && S.trip.aktif);
     $('btn-batal').hidden = !(S.trip && S.trip.aktif);
     document.querySelectorAll('.spd-btn').forEach(function (b) {
@@ -355,8 +375,11 @@
       vKmh: 0,
       accelMs2: 0,
       notch: 0,
-      ato: true, // mulai dengan ATO aktif supaya langsung mulus, pemain bisa ambil alih kapan saja
+      mode: 'ato',
+      ato: true,
+      targetKmh: Math.round((armada.vMax * 0.75) / 20) * 20,
       batasAman: armada.vMax,
+      batasPanduan: armada.vMax,
       dayaMw: 0,
       kwhPakai: 0,
       kwhRegen: 0,
@@ -386,6 +409,9 @@
     if (naikTahap >= 0) {
       var ti = g.MAG_KARIER.infoTahap(naikTahap);
       promHtml = '<div class="kartu pilih"><h4>🎉 NAIK PANGKAT: ' + ti.ikon + ' ' + ti.nama + '</h4><p>' + ti.ket + '</p></div>';
+    }
+    if (h.atpIntervensi) {
+      promHtml += '<div class="kartu" style="border-color:var(--rose)"><h4>⚠️ Intervensi Rem Darurat Stasiun (ATP)</h4><p>Kereta memasuki peron pada <b>' + h.masukStasiunKmh + ' km/j</b> (batas aman ≤ 42 km/j). Denda keselamatan ' + g.MAG_UANG.formatRp(h.dendaAtpRp) + ' dan reputasi berkurang.</p></div>';
     }
     var rincianKeu = h.modeKaryawan
       ? '<div class="baris-kv"><span>Status</span><b style="color:var(--cyan)">Karyawan (Masinis) — Listrik/Rel/Kru Ditanggung Perusahaan</b></div>' +
@@ -738,7 +764,7 @@
     var slots = g.MAG_SIMPAN.daftarSlot();
     var html =
       '<div class="kartu"><div class="baris-kv"><span>Efek Suara & Dengung Maglev</span><button class="btn-aksi ' + (g.MAG_SUARA.apakahAktif() ? 'hijau' : 'netral') + '" id="bt-toggle-suara">' + (g.MAG_SUARA.apakahAktif() ? '🔊 Aktif' : '🔇 Bisu') + '</button></div>' +
-        '<div class="baris-kv"><span>Versi Game</span><b style="color:var(--cyan)">v5 (1×=4× · 2×=8× · Rel Darat · Auto-Lanjut)</b></div>' +
+        '<div class="baris-kv"><span>Versi Game</span><b style="color:var(--cyan)">v6 (Fisika P=F·v · AFB · Zona Rel · HSR/Maglev)</b></div>' +
         '<div class="baris-kv"><span>Ulang Karier dari Awal</span><button class="btn-aksi merah" id="bt-reset-karier">🔄 Reset Karier Baru</button></div>' +
         '<p>Kontrol Keyboard: <b>W / ↑</b> Gas · <b>S / ↓</b> Rem · <b>Space</b> Darurat · <b>A</b> Otomatis · <b>H</b> Klakson · <b>1 / 2</b> Kecepatan waktu.</p></div>' +
       slots.map(function (sl) {
@@ -844,19 +870,38 @@
     $('b-modal-tutup').onclick = tutupModal;
     $('modal-wrap').onclick = function (e) { if (e.target === $('modal-wrap')) tutupModal(); };
 
-    // Kokpit buttons
+    // Kokpit buttons (Manual Traksi/Rem, ATC Otomatis, & AFB Cruise Target)
     document.querySelectorAll('.notch-btn').forEach(function (btn) {
       btn.onclick = function () {
         if (!S || !S.trip) return;
+        S.trip.mode = 'manual';
         S.trip.ato = false;
         S.trip.notch = parseInt(btn.dataset.notch, 10);
       };
     });
     $('btn-ato').onclick = function () {
       if (!S || !S.trip) { modalRute(); return; }
-      S.trip.ato = !S.trip.ato;
-      showToast(S.trip.ato ? 'ATO Autopilot AKTIF' : 'Mode Manual AKTIF');
+      if (S.trip.mode === 'ato') {
+        S.trip.mode = 'manual'; S.trip.ato = false;
+        showToast('Kendali Manual aktif');
+      } else {
+        S.trip.mode = 'ato'; S.trip.ato = true;
+        showToast('ATC Otomatis aktif — mengikuti batas jalur & kurva stasiun');
+      }
     };
+    function ubahAfb(delta) {
+      if (!S || !S.trip) return;
+      var arm = g.MAG_ARMADA.cari(S.armadaAktif);
+      var cur = typeof S.trip.targetKmh === 'number' ? S.trip.targetKmh : Math.round(S.trip.vKmh / 20) * 20;
+      var next = Math.max(0, Math.min(arm.vMax, Math.round((cur + delta) / 20) * 20));
+      S.trip.targetKmh = next;
+      S.trip.mode = 'afb';
+      S.trip.ato = false;
+      showToast('Kruis AFB aktif: target ' + next + ' km/j', 1800);
+    }
+    $('btn-afb-kurang').onclick = function () { ubahAfb(-20); };
+    $('btn-afb-tambah').onclick = function () { ubahAfb(20); };
+    $('btn-afb-info').onclick = function () { ubahAfb(0); };
     $('btn-klakson').onclick = function () { if (g.MAG_SUARA) g.MAG_SUARA.klakson(); showToast('📯 Klakson Maglev dibunyikan'); };
     $('btn-berangkat').onclick = modalRute;
     $('btn-batal').onclick = function () {
@@ -896,10 +941,10 @@
       if (!S || $('modal-wrap').hidden === false) return;
       if (e.target && /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
       if (!S.trip) return;
-      if (e.key === 'w' || e.key === 'W' || e.key === 'ArrowUp') { S.trip.ato = false; S.trip.notch = Math.min(5, S.trip.notch + 1); }
-      else if (e.key === 's' || e.key === 'S' || e.key === 'ArrowDown') { S.trip.ato = false; S.trip.notch = Math.max(-4, S.trip.notch - 1); }
-      else if (e.key === ' ') { e.preventDefault(); S.trip.ato = false; S.trip.notch = -5; }
-      else if (e.key === 'a' || e.key === 'A') { S.trip.ato = !S.trip.ato; showToast(S.trip.ato ? 'ATO AKTIF' : 'MANUAL'); }
+      if (e.key === 'w' || e.key === 'W' || e.key === 'ArrowUp') { S.trip.mode = 'manual'; S.trip.ato = false; S.trip.notch = S.trip.notch < 0 ? 0 : S.trip.notch < 3 ? 3 : 5; }
+      else if (e.key === 's' || e.key === 'S' || e.key === 'ArrowDown') { S.trip.mode = 'manual'; S.trip.ato = false; S.trip.notch = S.trip.notch > 3 ? 3 : S.trip.notch > 0 ? 0 : S.trip.notch > -2 ? -2 : -4; }
+      else if (e.key === ' ') { e.preventDefault(); S.trip.mode = 'manual'; S.trip.ato = false; S.trip.notch = -5; }
+      else if (e.key === 'a' || e.key === 'A') { S.trip.mode = S.trip.mode === 'ato' ? 'manual' : 'ato'; S.trip.ato = S.trip.mode === 'ato'; showToast(S.trip.ato ? 'ATC Otomatis aktif' : 'Kendali Manual aktif'); }
       else if (e.key === 'h' || e.key === 'H') { if (g.MAG_SUARA) g.MAG_SUARA.klakson(); }
       else if (e.key === '1') { S.waktu.skala = 1; showToast('▶ Kecepatan 1× (setara 4× lama)', 1800); }
       else if (e.key === '2') { S.waktu.skala = 2; showToast('⏩ Kecepatan 2× (setara 8× lama)', 1800); }

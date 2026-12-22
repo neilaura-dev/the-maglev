@@ -12,8 +12,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Space+Grotesk:wght@700&display=swap">
-<link rel="stylesheet" href="css/maglev.css?v=4">
-<link rel="stylesheet" href="css/panel.css?v=4">
+<link rel="stylesheet" href="css/maglev.css?v=6">
+<link rel="stylesheet" href="css/panel.css?v=6">
 </head>
 <body>
 <div id="app">
@@ -31,8 +31,9 @@
 
     <div class="hud-kartu hud-tengah">
       <div class="hud-jam">
-        <span id="h-jam">07:00</span>
+        <span id="h-jam">07:00:00</span>
         <span id="h-tz" class="tz-pill">WIB</span>
+        <span id="h-spd" class="tz-pill">1×</span>
       </div>
       <div id="h-cuaca" class="hud-cuaca">Sen, 5 Jan 2026 · ☀️ 29°C</div>
     </div>
@@ -46,7 +47,8 @@
 
   <!-- Strip Progres Rute -->
   <div id="rute-strip" hidden>
-    <div class="rute-baris"><b id="rs-judul">Jakarta → Bandung</b><span id="rs-km">0 / 142 km</span></div>
+    <div class="rute-baris"><b id="rs-judul">Jakarta → Bandung</b><span id="rs-km">0 / 135 km</span></div>
+    <div id="rs-zona" class="rute-zona">Jalur Utama · Batas 300 km/j</div>
     <div class="prog-track">
       <div id="rs-fill" class="prog-fill"></div>
       <div id="rs-border" class="prog-border-mark" hidden></div>
@@ -85,19 +87,22 @@
     </div>
 
     <div class="kontrol-kartu">
-      <div id="status-kendali" class="status-kendali">📍 Siap di stasiun — tekan "Pilih Tujuan" untuk berangkat</div>
-      <div class="notch-baris" role="group" aria-label="Kontrol gas dan rem kereta">
-        <button class="notch-btn" data-notch="-5" type="button">🛑 Darurat</button>
-        <button class="notch-btn" data-notch="-4" type="button">◀ Rem Kuat</button>
-        <button class="notch-btn" data-notch="-2" type="button">◀ Rem</button>
-        <button class="notch-btn aktif netral" data-notch="0" type="button">⏸ Meluncur</button>
-        <button class="notch-btn" data-notch="3" type="button">▶ Gas</button>
-        <button class="notch-btn" data-notch="5" type="button">▶▶ Gas Pol</button>
+      <div id="status-kendali" class="status-kendali">Siap di stasiun — pilih jadwal dinas pada menu Rute</div>
+      <div class="notch-baris" role="group" aria-label="Tuas traksi dan pengereman kereta">
+        <button class="notch-btn" data-notch="-5" type="button">Rem Darurat</button>
+        <button class="notch-btn" data-notch="-4" type="button">Rem Penuh</button>
+        <button class="notch-btn" data-notch="-2" type="button">Rem Sedang</button>
+        <button class="notch-btn aktif netral" data-notch="0" type="button">Netral</button>
+        <button class="notch-btn" data-notch="3" type="button">Traksi 50%</button>
+        <button class="notch-btn" data-notch="5" type="button">Traksi 100%</button>
       </div>
       <div class="aksi-baris">
-        <button id="btn-berangkat" class="pill-btn utama" type="button">🚄 Pilih Tujuan</button>
-        <button id="btn-batal" class="pill-btn bahaya" type="button" hidden>⏹ Stop</button>
-        <button id="btn-ato" class="pill-btn" type="button">🤖 Otomatis</button>
+        <button id="btn-berangkat" class="pill-btn utama" type="button">🚄 Pilih Rute</button>
+        <button id="btn-batal" class="pill-btn bahaya" type="button" hidden>⏹ Batalkan</button>
+        <button id="btn-ato" class="pill-btn" type="button">ATC Otomatis</button>
+        <button id="btn-afb-kurang" class="pill-btn" type="button" title="Turunkan Target Kecepatan AFB">−20</button>
+        <button id="btn-afb-info" class="pill-btn" type="button" title="Aktifkan Cruise Control AFB">AFB 200 km/j</button>
+        <button id="btn-afb-tambah" class="pill-btn" type="button" title="Naikkan Target Kecepatan AFB">+20</button>
         <button id="btn-klakson" class="pill-btn" type="button">📯 Klakson</button>
         <button class="pill-btn spd-btn aktif" data-spd="1" type="button">1×</button>
         <button class="pill-btn spd-btn" data-spd="2" type="button">2×</button>
@@ -385,15 +390,15 @@
 <script src="js/data/rute.js"></script>
 <script src="js/data/armada_maglev.js"></script>
 <!-- Engine Simulasi & Renderer -->
-<script src="js/inti/kalender.js?v=4"></script>
-<script src="js/inti/cuaca.js?v=4"></script>
-<script src="js/inti/simpan.js?v=4"></script>
-<script src="js/inti/suara.js?v=4"></script>
-<script src="js/ekonomi/uang.js?v=4"></script>
-<script src="js/kereta/rute_rail.js?v=4"></script>
-<script src="js/kereta/fisika.js?v=4"></script>
-<script src="js/karier/mode_karier.js?v=4"></script>
-<script src="js/render/adegan.js?v=4"></script>
-<script src="js/main.js?v=5"></script>
+<script src="js/inti/kalender.js?v=6"></script>
+<script src="js/inti/cuaca.js?v=6"></script>
+<script src="js/inti/simpan.js?v=6"></script>
+<script src="js/inti/suara.js?v=6"></script>
+<script src="js/ekonomi/uang.js?v=6"></script>
+<script src="js/kereta/rute_rail.js?v=6"></script>
+<script src="js/kereta/fisika.js?v=6"></script>
+<script src="js/karier/mode_karier.js?v=6"></script>
+<script src="js/render/adegan.js?v=6"></script>
+<script src="js/main.js?v=6"></script>
 </body>
 </html>

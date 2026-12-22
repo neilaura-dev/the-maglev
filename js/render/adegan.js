@@ -219,11 +219,30 @@
     }
   }
 
-  function drawViaduct(elev) {
+  function drawViaduct(elev, isMaglev, inTunnel) {
     var railY = H * 0.655;
     var pSpacing = 140;
     var pOff = (scrollKm * 980) % pSpacing;
-    var night = elev < -4;
+    var night = elev < -4 || inTunnel;
+
+    if (inTunnel) {
+      // Dinding & langit-langit terowongan beton gelap
+      ctx.fillStyle = '#09111b';
+      ctx.fillRect(0, 0, W, railY + 18);
+      ctx.fillStyle = '#111d2c';
+      ctx.fillRect(0, railY - 120, W, 18);
+      var tOff = (scrollKm * 1200) % 180;
+      for (var tx = -180; tx <= W + 180; tx += 180) {
+        var txx = tx - tOff;
+        ctx.fillStyle = 'rgba(254,240,138,0.82)';
+        ctx.fillRect(txx, railY - 102, 34, 4);
+        ctx.fillStyle = 'rgba(254,240,138,0.08)';
+        ctx.beginPath();
+        ctx.moveTo(txx, railY - 98); ctx.lineTo(txx + 34, railY - 98);
+        ctx.lineTo(txx + 70, railY); ctx.lineTo(txx - 36, railY);
+        ctx.closePath(); ctx.fill();
+      }
+    }
 
     // Tiang beton viaduct
     ctx.fillStyle = night ? '#1b2b3d' : '#53687c';
@@ -235,34 +254,48 @@
       ctx.fillStyle = night ? '#1b2b3d' : '#53687c';
     }
 
-    // Tiang listrik/sensor guideway belakang
-    var mastSpacing = 220;
-    var mOff = (scrollKm * 1250) % mastSpacing;
-    ctx.fillStyle = night ? '#243a52' : '#6b8196';
-    for (var mx = -mastSpacing; mx <= W + mastSpacing; mx += mastSpacing) {
-      var mxx = mx - mOff;
-      ctx.fillRect(mxx, railY - 72, 4, 80);
-      ctx.fillRect(mxx - 10, railY - 70, 24, 3);
-      if (night) {
+    // Untuk HSR (rel konvensional listrik): tiang & kawat listrik atas (catenary)
+    if (!isMaglev) {
+      var mastSpacing = 220;
+      var mOff = (scrollKm * 1250) % mastSpacing;
+      ctx.fillStyle = night ? '#243a52' : '#64798e';
+      for (var mx = -mastSpacing; mx <= W + mastSpacing; mx += mastSpacing) {
+        var mxx = mx - mOff;
+        ctx.fillRect(mxx, railY - 82, 4, 86);
+        ctx.fillRect(mxx - 14, railY - 76, 30, 3);
+      }
+      // Kawat catenary atas (25 kV AC)
+      ctx.strokeStyle = night ? 'rgba(148,163,184,0.45)' : 'rgba(51,65,85,0.65)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(0, railY - 68); ctx.lineTo(W, railY - 68); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, railY - 76); ctx.lineTo(W, railY - 76); ctx.stroke();
+    } else {
+      // Untuk Maglev: tiang sensor guideway pendek tanpa kawat atas
+      var sSpacing = 240;
+      var sOff = (scrollKm * 1250) % sSpacing;
+      ctx.fillStyle = night ? '#243a52' : '#6b8196';
+      for (var sx = -sSpacing; sx <= W + sSpacing; sx += sSpacing) {
+        var sxx = sx - sOff;
+        ctx.fillRect(sxx, railY - 16, 4, 20);
         ctx.fillStyle = 'rgba(56,189,248,0.75)';
-        ctx.beginPath(); ctx.arc(mxx + 2, railY - 70, 2.5, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = '#243a52';
+        ctx.beginPath(); ctx.arc(sxx + 2, railY - 16, 2.2, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = night ? '#243a52' : '#6b8196';
       }
     }
 
-    // Balok guideway beton + rel magnet bercahaya
+    // Balok guideway / bantalan rel baja
     ctx.fillStyle = night ? '#1e3044' : '#607488';
     ctx.fillRect(0, railY, W, 18);
-    ctx.fillStyle = '#0ea5e9';
+    ctx.fillStyle = isMaglev ? '#0ea5e9' : '#94a3b8';
     ctx.fillRect(0, railY - 1, W, 3.2);
     ctx.fillStyle = night ? '#0c1826' : '#33485c';
     ctx.fillRect(0, railY + 12, W, 6);
 
-    // Marker jarak / coil strip bergerak
+    // Strip koil LSM (Maglev) atau bantalan rel (HSR)
     var cOff = (scrollKm * 1450) % 44;
-    ctx.fillStyle = 'rgba(125,211,252,0.5)';
+    ctx.fillStyle = isMaglev ? 'rgba(125,211,252,0.55)' : 'rgba(203,213,225,0.35)';
     for (var cx = -44; cx <= W + 44; cx += 44) {
-      ctx.fillRect(cx - cOff, railY + 4, 18, 2.5);
+      ctx.fillRect(cx - cOff, railY + 4, isMaglev ? 18 : 10, 2.5);
     }
     return railY;
   }
@@ -321,13 +354,13 @@
     }
   }
 
-  function drawTrain(railY, S, armada, elev, nowSec) {
+  function drawTrain(railY, S, armada, elev, nowSec, inTunnel) {
     var trip = S.trip;
     var vKmh = trip ? trip.vKmh : 0;
     var regen = trip && trip.regenAktif;
-    var night = elev < -2;
+    var night = elev < -2 || inTunnel;
     var isMaglev = armada.tipe === 'maglev';
-    var levGap = isMaglev ? (4.5 + (vKmh > 12 ? 3.5 : 0) + Math.sin(nowSec * 9) * 0.8) : 1;
+    var levGap = isMaglev ? (4.5 + (vKmh > 12 ? 3.5 : 0) + Math.sin(nowSec * 9) * 0.8) : 3.5;
 
     var baseY = railY - levGap;
     var headX = W * 0.64;
@@ -335,7 +368,7 @@
     var carH = 38;
     var tailX = headX - totalLen;
 
-    // Garis kecepatan aerodinamis > 240 km/jam
+    // Garis kecepatan aerodinamis > 220 km/jam
     if (vKmh > 220) {
       var streakA = Math.min(0.65, (vKmh - 220) / 380);
       ctx.strokeStyle = 'rgba(186,230,253,' + streakA.toFixed(2) + ')';
@@ -348,9 +381,36 @@
       }
     }
 
-    // Cahaya levitasi magnetik di bawah kereta
-    if (isMaglev || regen) {
-      var glowCol = regen ? 'rgba(251,191,36,0.68)' : 'rgba(34,211,238,0.72)';
+    // Visual khusus HSR (roda bogie di rel + pantograf menyentuh kawat catenary) vs Maglev (pendar medan magnet)
+    if (!isMaglev) {
+      // Roda bogie menempel rel baja
+      ctx.fillStyle = '#0f172a';
+      for (var bgi = 0; bgi < 4; bgi++) {
+        var bgx = tailX + 34 + bgi * ((totalLen - 85) / 3);
+        ctx.fillRect(bgx - 14, railY - 5, 28, 5);
+        ctx.fillStyle = '#334155';
+        ctx.beginPath(); ctx.arc(bgx - 8, railY - 2, 3, 0, Math.PI * 2); ctx.arc(bgx + 8, railY - 2, 3, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#0f172a';
+      }
+      // Pantograf atap menyentuh kawat 25 kV AC
+      var ptx = tailX + totalLen * 0.42;
+      var wireY = railY - 68;
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(ptx - 10, baseY - carH);
+      ctx.lineTo(ptx + 6, (baseY - carH + wireY) * 0.5);
+      ctx.lineTo(ptx - 4, wireY + 2);
+      ctx.moveTo(ptx - 12, wireY + 2);
+      ctx.lineTo(ptx + 4, wireY + 2);
+      ctx.stroke();
+      if (regen) {
+        ctx.fillStyle = 'rgba(251,191,36,0.75)';
+        ctx.beginPath(); ctx.arc(ptx - 4, wireY + 2, 3.2, 0, Math.PI * 2); ctx.fill();
+      }
+    } else {
+      // Cahaya levitasi magnetik di bawah kereta Maglev
+      var glowCol = regen ? 'rgba(251,191,36,0.72)' : 'rgba(34,211,238,0.75)';
       var lg = ctx.createLinearGradient(tailX, baseY - 2, tailX, baseY + 14);
       lg.addColorStop(0, glowCol);
       lg.addColorStop(1, 'rgba(34,211,238,0)');
@@ -478,19 +538,21 @@
   function render(S, cuaca, mat, dtReal) {
     if (!ctx) return;
     var vKmh = S && S.trip && S.trip.aktif ? S.trip.vKmh : 0;
-    scrollKm += (vKmh / 3600) * dtReal * (S && S.waktu ? S.waktu.skala : 1) * 1.8;
-    if (!S || !S.trip) scrollKm += dtReal * 0.015; // idle parallax pelan di portal
+    var skala = (S && S.waktu && S.waktu.skala === 2) ? 2 : 1;
+    scrollKm += (vKmh / 3600) * dtReal * skala * 2.2;
+    if (!S || !S.trip) scrollKm += dtReal * 0.015 * skala;
 
     var nowSec = performance.now() / 1000;
     var medan = (S && S.trip && S.trip.rute.medan) || (S && S.posisi && S.posisi.medan) || 'kota';
     var armada = g.MAG_ARMADA.cari(S ? S.armadaAktif : 'hsr_e250');
+    var inTunnel = !!(S && S.trip && S.trip.segmenAktif && S.trip.segmenAktif.terowongan);
 
     drawSky(mat, cuaca, nowSec);
-    drawTerrain(medan, cuaca, mat.elevasi);
-    var railY = drawViaduct(mat.elevasi);
-    if (S && S.trip) drawStationAndBorder(railY, S.trip);
-    drawTrain(railY, S || {}, armada, mat.elevasi, nowSec);
-    drawWeatherFX(cuaca, nowSec, vKmh);
+    if (!inTunnel) drawTerrain(medan, cuaca, mat.elevasi);
+    var railY = drawViaduct(mat.elevasi, armada.tipe === 'maglev', inTunnel);
+    if (S && S.trip && !inTunnel) drawStationAndBorder(railY, S.trip);
+    drawTrain(railY, S || {}, armada, mat.elevasi, nowSec, inTunnel);
+    if (!inTunnel) drawWeatherFX(cuaca, nowSec, vKmh);
   }
 
   g.MAG_ADEGAN = { init: init, resize: resize, render: render };

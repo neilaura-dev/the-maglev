@@ -124,6 +124,7 @@ html, body {
 .rute-baris { display: flex; justify-content: space-between; align-items: center; font-size: 11px; gap: 8px; }
 .rute-baris b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rute-baris span { font-family: var(--font-mono); color: var(--cyan); white-space: nowrap; font-size: 10.5px; }
+.rute-zona { font-size: 10px; color: #fde68a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .prog-track {
   position: relative; height: 7px; border-radius: 99px; background: rgba(148, 163, 184, 0.2); overflow: hidden;
 }

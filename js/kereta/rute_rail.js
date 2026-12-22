@@ -219,8 +219,17 @@
       }) || null;
     }
 
-    var vCruise = Math.max(150, (armada ? armada.vMax : 300) * (lintasLaut ? 0.80 : 0.88));
-    var menitJadwal = Math.max(14, Math.round((kmRel / vCruise) * 60 + 6 + (lintasNegara ? 4 : 0)));
+    var vMaxArm = armada ? armada.vMax : 300;
+    var segmen = bangunSegmen(kmRel, vMaxArm, lintasLaut, namaTerowongan, lintasNegara, lintasNegara ? (0.42 + (kmRel % 17) / 100) : -1, b.medan === 'gunung' || a.medan === 'gunung');
+    // Hitung jadwal realistis langsung dari profil batas kecepatan tiap segmen + margin akselerasi/deselerasi
+    var mSeg = 0;
+    for (var si = 0; si < segmen.length; si++) {
+      var sg = segmen[si];
+      var len = Math.max(0, sg.sampai - sg.dari);
+      var vEf = Math.max(65, sg.batasV * (sg.pendekatan ? 0.62 : 0.88));
+      mSeg += (len / vEf) * 60;
+    }
+    var menitJadwal = Math.max(16, Math.round(mSeg + 5 + (lintasNegara ? 3 : 0)));
 
     return {
       id: a.id + '__' + b.id,
@@ -235,6 +244,7 @@
       sistemListrikA: sistemListrikNegara(a.neg, armada),
       sistemListrikB: sistemListrikNegara(b.neg, armada),
       menitJadwal: menitJadwal,
+      segmen: segmen,
       medan: lintasLaut ? 'pesisir'
         : b.medan === 'gunung' || a.medan === 'gunung' ? 'gunung'
         : b.medan === 'gurun' || a.medan === 'gurun' ? 'gurun'
@@ -242,6 +252,52 @@
         : 'kota',
       terowongan: lintasLaut || (kmRel > 280 && (b.medan === 'gunung' || a.medan === 'gunung'))
     };
+  }
+
+  /* Bangun profil segmen jalur nyata: keluar stasiun, jalur utama, terowongan/tikungan, perbatasan, & pendekatan stasiun */
+  function bangunSegmen(km, vMax, lintasLaut, namaTerowongan, lintasNegara, batasFraksi, gunung) {
+    var seg = [];
+    var kKeluar = Math.min(4, km * 0.08);
+    var kMasuk = Math.max(kKeluar + 2, km - Math.min(8, km * 0.12));
+    seg.push({ dari: 0, sampai: kKeluar, nama: 'Zona Wesel Keluar Stasiun', batasV: Math.min(vMax, 130), gradien: 0, terowongan: false });
+
+    var tengah = [];
+    if (lintasLaut) {
+      var t1 = Math.max(kKeluar + 2, km * 0.35), t2 = Math.min(kMasuk - 2, km * 0.65);
+      if (t2 > t1 + 2) tengah.push({ dari: t1, sampai: t2, nama: namaTerowongan || 'Terowongan Bawah Laut', batasV: Math.min(vMax, vMax >= 400 ? 340 : 250), gradien: -0.012, terowongan: true });
+    } else if (gunung && km > 60) {
+      var g1 = Math.max(kKeluar + 4, km * 0.30), g2 = Math.min(kMasuk - 4, km * 0.58);
+      if (g2 > g1 + 4) tengah.push({ dari: g1, sampai: g2, nama: 'Tikungan & Terowongan Pegunungan', batasV: Math.min(vMax, 240), gradien: 0.015, terowongan: true });
+    }
+    if (lintasNegara && batasFraksi > 0) {
+      var bPos = km * batasFraksi;
+      var b1 = Math.max(kKeluar + 2, bPos - 5), b2 = Math.min(kMasuk - 2, bPos + 5);
+      if (b2 > b1 + 1) tengah.push({ dari: b1, sampai: b2, nama: 'Zona Perbatasan & Transisi Listrik', batasV: Math.min(vMax, 160), gradien: 0, terowongan: false, batasNegara: true });
+    }
+    tengah.sort(function (x, y) { return x.dari - y.dari; });
+
+    var cur = kKeluar;
+    tengah.forEach(function (s) {
+      if (s.dari > cur + 0.5) seg.push({ dari: cur, sampai: s.dari, nama: 'Jalur Utama Kecepatan Tinggi', batasV: vMax, gradien: 0, terowongan: false });
+      if (s.sampai > cur) {
+        seg.push({ dari: Math.max(cur, s.dari), sampai: s.sampai, nama: s.nama, batasV: s.batasV, gradien: s.gradien, terowongan: !!s.terowongan, batasNegara: !!s.batasNegara });
+        cur = s.sampai;
+      }
+    });
+    if (kMasuk > cur + 0.5) seg.push({ dari: cur, sampai: kMasuk, nama: 'Jalur Utama Kecepatan Tinggi', batasV: vMax, gradien: 0, terowongan: false });
+    seg.push({ dari: kMasuk, sampai: km, nama: 'Zona Pendekatan Stasiun', batasV: Math.min(vMax, 140), gradien: 0, terowongan: false, pendekatan: true });
+    return seg;
+  }
+
+  function segmenDi(rute, jarakKm) {
+    if (!rute || !rute.segmen || !rute.segmen.length) {
+      return { nama: 'Jalur Utama Kecepatan Tinggi', batasV: 300, gradien: 0, terowongan: false };
+    }
+    var d = Math.max(0, jarakKm || 0);
+    for (var i = 0; i < rute.segmen.length; i++) {
+      if (d <= rute.segmen[i].sampai) return rute.segmen[i];
+    }
+    return rute.segmen[rute.segmen.length - 1];
   }
 
   /* Rekomendasi HANYA kota yang terhubung jaringan rel darat nyata (atau terowongan sempit resmi) */
@@ -288,6 +344,7 @@
     haversineKm: haversineKm,
     bisaNaikKereta: bisaNaikKereta,
     sistemListrikNegara: sistemListrikNegara,
+    segmenDi: segmenDi,
     semuaStasiun: semuaStasiun,
     cariStasiun: cariStasiun,
     stasiunPopuler: stasiunPopuler,
