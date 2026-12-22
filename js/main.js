@@ -31,7 +31,7 @@
     var awalStasiun = g.MAG_RUTE.cariStasiun(o.kotaId || 'jakarta') || g.MAG_RUTE.stasiunPopuler()[0];
     var hariMulai = (g.KK_KAL && g.KK_KAL.dn) ? g.KK_KAL.dn(2026, 1, 5) : 20458;
     return {
-      versi: 2,
+      versi: 4,
       pemain: { nama: (o.nama || 'Masinis').trim() || 'Masinis' },
       posisi: awalStasiun,
       negaraDikunjungi: [awalStasiun.neg],
@@ -55,6 +55,51 @@
       },
       trip: null
     };
+  }
+
+  /* Migrasi otomatis save lama (v1/v2/v3) agar langsung ikut aturan v4 tanpa perlu hapus manual */
+  function migrasiSave(loaded) {
+    if (!loaded || !loaded.posisi || !loaded.uang) return null;
+    var catatan = [];
+    var freshPos = g.MAG_RUTE.cariStasiun(loaded.posisi.id);
+    if (freshPos) loaded.posisi = freshPos;
+
+    if (!loaded.waktu) loaded.waktu = { hari: g.KK_KAL.dn(2026, 1, 5), menit: 420, skala: 1 };
+    if (loaded.waktu.skala !== 1 && loaded.waktu.skala !== 2) loaded.waktu.skala = 1;
+
+    if (!loaded.karier) loaded.karier = { tahap: 0, ruteAI: [] };
+    if (!loaded.rawat) loaded.rawat = { rel: 98, magnet: 98, suhuKoil: 36 };
+    if (!loaded.statistik) loaded.statistik = { tripTotal: 0, tripTepat: 0, otpRata: 100, reputasi: 82, totalKm: 0, totalPenumpang: 0, totalKwh: 0, totalKwhRegen: 0 };
+    if (!Array.isArray(loaded.armadaMilik) || !loaded.armadaMilik.length) loaded.armadaMilik = ['hsr_e250'];
+    if (!loaded.armadaAktif) loaded.armadaAktif = loaded.armadaMilik[0];
+    if (!Array.isArray(loaded.negaraDikunjungi)) loaded.negaraDikunjungi = [loaded.posisi.neg];
+
+    // Cek trip aktif lama: batalkan jika rute melintasi laut jauh (tidak realistis!)
+    if (loaded.trip && loaded.trip.aktif && loaded.trip.rute) {
+      var a = g.MAG_RUTE.cariStasiun(loaded.trip.rute.dari && loaded.trip.rute.dari.id || loaded.posisi.id);
+      var b = g.MAG_RUTE.cariStasiun(loaded.trip.rute.ke && loaded.trip.rute.ke.id);
+      var armada = g.MAG_ARMADA.cari(loaded.armadaAktif);
+      if (!a || !b || !g.MAG_RUTE.bisaNaikKereta(a, b)) {
+        loaded.trip = null;
+        catatan.push('Rute lintas laut lama dibatalkan otomatis');
+      } else {
+        var rBaru = g.MAG_RUTE.buatRute(a, b, armada);
+        if (rBaru) loaded.trip.rute = rBaru;
+      }
+    }
+
+    // Koreksi modal awal v1 (Rp500jt) yang tidak realistis saat masih Masinis
+    var verLama = loaded.versi || 1;
+    if (verLama < 4 && loaded.karier.tahap === 0 && loaded.statistik.tripTotal < 5 && loaded.uang.bankRp >= 200000000 && (!loaded.uang.pinjaman || !loaded.uang.pinjaman.length)) {
+      loaded.uang.bankRp = 15000000;
+      loaded.uang.riwayat = loaded.uang.riwayat || [];
+      loaded.uang.riwayat.unshift({ hari: loaded.waktu.hari, ket: 'Penyesuaian saldo realistis Masinis (v4)', jumlah: 0 });
+      catatan.push('saldo disesuaikan ke standar Masinis');
+    }
+
+    loaded.versi = 4;
+    if (!loaded.lastActiveTs) loaded.lastActiveTs = Date.now();
+    return { state: loaded, catatan: catatan };
   }
 
   function showToast(pesan, dur) {
@@ -693,7 +738,9 @@
     var slots = g.MAG_SIMPAN.daftarSlot();
     var html =
       '<div class="kartu"><div class="baris-kv"><span>Efek Suara & Dengung Maglev</span><button class="btn-aksi ' + (g.MAG_SUARA.apakahAktif() ? 'hijau' : 'netral') + '" id="bt-toggle-suara">' + (g.MAG_SUARA.apakahAktif() ? '🔊 Aktif' : '🔇 Bisu') + '</button></div>' +
-        '<p>Kontrol Keyboard: <b>W / ↑</b> tambah daya · <b>S / ↓</b> rem regeneratif · <b>Space</b> rem darurat · <b>A</b> ATO autopilot · <b>H</b> klakson · <b>1 / 2</b> kecepatan waktu.</p></div>' +
+        '<div class="baris-kv"><span>Versi Game</span><b style="color:var(--cyan)">v4 (Rel Darat + Auto-Lanjut)</b></div>' +
+        '<div class="baris-kv"><span>Ulang Karier dari Awal</span><button class="btn-aksi merah" id="bt-reset-karier">🔄 Reset Karier Baru</button></div>' +
+        '<p>Kontrol Keyboard: <b>W / ↑</b> Gas · <b>S / ↓</b> Rem · <b>Space</b> Darurat · <b>A</b> Otomatis · <b>H</b> Klakson · <b>1 / 2</b> Kecepatan waktu.</p></div>' +
       slots.map(function (sl) {
         var r = sl.ringkas || {};
         return '<div class="rute-item">' +
@@ -710,6 +757,14 @@
         g.MAG_SUARA.setAktif(!g.MAG_SUARA.apakahAktif());
         modalSimpan();
       };
+      root.querySelector('#bt-reset-karier').onclick = function () {
+        for (var i = 1; i <= 5; i++) g.MAG_SIMPAN.hapus(i);
+        tutupModal();
+        $('hud-atas').hidden = true; $('kokpit').hidden = true; $('status-kanan').hidden = true; $('rute-strip').hidden = true;
+        $('layar-awal').hidden = false;
+        $('b-lanjut').hidden = true;
+        showToast('Seluruh save lama dihapus. Silakan mulai karier baru!');
+      };
       root.querySelectorAll('[data-save]').forEach(function (b) {
         b.onclick = function () {
           g.MAG_SIMPAN.simpan(b.dataset.save, S);
@@ -720,7 +775,12 @@
       root.querySelectorAll('[data-load]').forEach(function (b) {
         b.onclick = function () {
           var loaded = g.MAG_SIMPAN.muat(b.dataset.load);
-          if (loaded) { S = loaded; masukGame(); tutupModal(); showToast('Slot ' + b.dataset.load + ' dimuat!'); }
+          if (loaded) {
+            var mig = migrasiSave(loaded);
+            if (mig) { S = mig.state; g.MAG_SIMPAN.simpan(b.dataset.load, S); }
+            else S = loaded;
+            masukGame(); tutupModal(); showToast('Slot ' + b.dataset.load + ' dimuat (v4)!');
+          }
         };
       });
     });
@@ -759,7 +819,13 @@
     $('b-lanjut').onclick = function () {
       var sl = g.MAG_SIMPAN.slotTerakhir();
       var loaded = sl ? g.MAG_SIMPAN.muat(sl) : null;
-      if (loaded) { S = loaded; masukGame(); showToast('Melanjutkan Slot ' + sl); }
+      var mig = migrasiSave(loaded);
+      if (mig && mig.state) {
+        S = mig.state;
+        g.MAG_SIMPAN.simpan(sl, S);
+        masukGame();
+        showToast('Melanjutkan Slot ' + sl + ' (v4)');
+      }
     };
     $('b-setup-kembali').onclick = function () {
       $('layar-setup').hidden = true;
@@ -872,23 +938,24 @@
     var totalSt = g.MAG_RUTE ? g.MAG_RUTE.semuaStasiun().length : 0;
     $('info-data').textContent = 'Peta dunia siap: ' + totalNeg + ' negara · ' + totalSt.toLocaleString('id-ID') + ' hub stasiun · Jaringan rel darat nyata';
 
-    // AUTO-RESUME saat halaman di-refresh + catch-up waktu saat tertutup!
+    // AUTO-RESUME saat halaman di-refresh + migrasi otomatis save lama + catch-up waktu saat tertutup!
     var sl = g.MAG_SIMPAN.slotTerakhir();
     if (sl) {
       var loaded = g.MAG_SIMPAN.muat(sl);
-      if (loaded && loaded.posisi && loaded.uang) {
-        // Pastikan posisi tersimpan punya info koridor terbaru (kompatibel save v1/v2)
-        var freshSt = g.MAG_RUTE.cariStasiun(loaded.posisi.id);
-        if (freshSt) loaded.posisi = freshSt;
-        S = loaded;
+      var mig = migrasiSave(loaded);
+      if (mig && mig.state) {
+        S = mig.state;
         LAST_NOW = Date.now();
         var offlineSec = S.lastActiveTs ? Math.max(0, Math.min(3600, (Date.now() - S.lastActiveTs) / 1000)) : 0;
+        g.MAG_SIMPAN.simpan(sl, S);
         masukGame();
         if (S.trip && S.trip.aktif && offlineSec > 0.5) {
           stepSim(offlineSec);
           if (S.trip && S.trip.aktif) {
             showToast('▶ Melanjutkan perjalanan (' + Math.round(S.trip.jarakKm) + '/' + S.trip.rute.km + ' km)');
           }
+        } else if (mig.catatan.length) {
+          showToast('🔄 Save diperbarui ke v4: ' + mig.catatan.join(', '), 5200);
         } else {
           showToast('▶ Melanjutkan karier di ' + S.posisi.nama);
         }
