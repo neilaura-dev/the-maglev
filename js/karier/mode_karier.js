@@ -1,4 +1,4 @@
-/* mode_karier.js — Progresi Masinis -> Operator Rute -> Perusahaan Kereta Cepat + rute AI pasif */
+/* mode_karier.js — Progresi realistis: Masinis -> Operator Rute -> Perusahaan Kereta Cepat + rute AI berdasar P&L nyata */
 (function (g) {
   'use strict';
 
@@ -10,25 +10,25 @@
       syaratTrip: 0,
       syaratSaldoRp: 0,
       syaratOtp: 0,
-      ket: 'Mengemudikan rangkaian sewaan. Fokus pada ketepatan waktu (OTP), kenyamanan 3 kelas, & hemat kWh.'
+      ket: 'Karyawan operator kereta cepat. Gaji per trip + bonus OTP/hemat listrik. Biaya listrik, rel & kru ditanggung perusahaan.'
     },
     {
       id: 1,
       nama: 'Operator Rute',
       ikon: '🚄',
-      syaratTrip: 3,
-      syaratSaldoRp: 350000000, // Rp 350jt modal sendiri / kredit
-      syaratOtp: 70,
-      ket: 'Boleh atur harga tiket Ekonomi/Bisnis/Eksekutif, beli & cicil rangkaian Maglev lewat bank, serta buka koridor baru.'
+      syaratTrip: 4,
+      syaratSaldoRp: 40000000, // Rp 40jt (bisa dari gaji + kredit KTA/usaha)
+      syaratOtp: 75,
+      ket: 'Kelola tarif 3 kelas (Ekonomi/Bisnis/Eksekutif), tanggung listrik lokal & biaya jalur, sewa/cicil rangkaian lewat bank.'
     },
     {
       id: 2,
       nama: 'Perusahaan Kereta Cepat',
       ikon: '🏢',
-      syaratTrip: 8,
-      syaratSaldoRp: 2500000000, // Rp 2.5M
-      syaratOtp: 78,
-      ket: 'Operasikan banyak rute sekaligus dengan masinis AI, akses HyperMaglev 620 km/jam & ekspansi lintas negara.'
+      syaratTrip: 12,
+      syaratSaldoRp: 3500000000, // Rp 3,5M
+      syaratOtp: 80,
+      ket: 'Miliki banyak rangkaian, buka koridor AI lintas negara berbasis P&L nyata, & akses HyperMaglev 620 km/jam.'
     }
   ];
 
@@ -47,26 +47,33 @@
     return null;
   }
 
-  /* Proses pendapatan pasif dari rute AI yang dikontrak (dipanggil tiap kali trip selesai) */
+  /* Estimasi laba bersih rute AI berdasarkan tiket 3 kelas - (listrik + rel + kru + track fee) */
+  function estimasiLabaAI(S, rute) {
+    var armada = g.MAG_ARMADA.cari(S.armadaAktif);
+    var pnp = g.MAG_UANG.generatePenumpang(S, rute, armada, S.tarifMult);
+    var tarifListrik = g.KK_LN ? g.KK_LN.tarifListrikKwhRp(rute.ke.neg) : 1445;
+    var kwhEst = rute.km * armada.kwhPerKmBase * (1 - armada.regenEff * 0.35);
+    var biaya = Math.round(kwhEst * tarifListrik + rute.km * (armada.rawatPerKmRp + 35500) + 1800000);
+    return Math.max(5000000, Math.round((pnp.pendapatanTiketRp - biaya) * 0.65));
+  }
+
   function prosesRuteAI(S) {
     if (!S.karier.ruteAI || !S.karier.ruteAI.length) return 0;
     var total = 0;
-    S.karier.ruteAI.forEach(function (r) {
-      total += r.labaPerSiklusRp || 0;
-    });
+    S.karier.ruteAI.forEach(function (r) { total += r.labaPerSiklusRp || 0; });
     if (total > 0) {
       S.uang.bankRp = Math.round(S.uang.bankRp + total);
-      g.MAG_UANG.catatRiwayat(S, 'Laba ' + S.karier.ruteAI.length + ' Rute AI', total);
+      g.MAG_UANG.catatRiwayat(S, 'Laba Bersih ' + S.karier.ruteAI.length + ' Rute AI', total);
     }
     return total;
   }
 
   function bukaRuteAI(S, rute) {
     if (S.karier.tahap < 2) return { ok: false, pesan: 'Harus mencapai tahap Perusahaan Kereta Cepat.' };
-    var biayaIzin = Math.round(rute.km * 1800000 + (rute.lintasNegara ? 450000000 : 120000000));
+    var biayaIzin = Math.round(rute.km * 2500000 + (rute.lintasNegara ? 600000000 : 180000000));
     if (S.uang.bankRp < biayaIzin) return { ok: false, pesan: 'Saldo kurang. Butuh ' + g.MAG_UANG.formatRp(biayaIzin) };
     S.uang.bankRp -= biayaIzin;
-    var laba = Math.round(biayaIzin * 0.14);
+    var laba = estimasiLabaAI(S, rute);
     S.karier.ruteAI.push({
       id: rute.id,
       nama: rute.dari.kota + ' ↔ ' + rute.ke.kota,
@@ -75,7 +82,7 @@
       km: rute.km,
       labaPerSiklusRp: laba
     });
-    g.MAG_UANG.catatRiwayat(S, 'Izin Rute AI: ' + rute.dari.kota + '–' + rute.ke.kota, -biayaIzin);
+    g.MAG_UANG.catatRiwayat(S, 'Izin Koridor AI: ' + rute.dari.kota + '–' + rute.ke.kota, -biayaIzin);
     return { ok: true, laba: laba, biaya: biayaIzin };
   }
 
@@ -83,6 +90,7 @@
     TAHAP: TAHAP,
     infoTahap: infoTahap,
     cekPromosi: cekPromosi,
+    estimasiLabaAI: estimasiLabaAI,
     prosesRuteAI: prosesRuteAI,
     bukaRuteAI: bukaRuteAI
   };

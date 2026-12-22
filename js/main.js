@@ -3,34 +3,49 @@
   'use strict';
 
   var S = null; // State permainan aktif
-  var LAST_TS = 0;
+  var LAST_NOW = Date.now();
   var LAST_UI_TS = 0;
+  var LAST_SAVE_TS = 0;
+  var WAKE_LOCK = null;
+  var BASE_SIM_MULT = 56; // 1× baru = 4× lama (4 * 14 = 56 detik simulasi per 1 detik nyata)
   var TOAST_TIMER = null;
   var BORDER_TIMER = null;
   var setupState = { nama: 'Masinis', kotaId: '', bankId: 'bca' };
 
   function $(id) { return document.getElementById(id); }
 
+  /* Jaga layar HP tetap menyala selama bermain (Screen Wake Lock API) */
+  function mintaWakeLock() {
+    try {
+      if (navigator.wakeLock && navigator.wakeLock.request && document.visibilityState === 'visible') {
+        navigator.wakeLock.request('screen').then(function (wl) {
+          WAKE_LOCK = wl;
+          wl.addEventListener('release', function () { WAKE_LOCK = null; });
+        }).catch(function () {});
+      }
+    } catch (e) {}
+  }
+
   function defaultState(opts) {
     var o = opts || {};
     var awalStasiun = g.MAG_RUTE.cariStasiun(o.kotaId || 'jakarta') || g.MAG_RUTE.stasiunPopuler()[0];
     var hariMulai = (g.KK_KAL && g.KK_KAL.dn) ? g.KK_KAL.dn(2026, 1, 5) : 20458;
     return {
-      versi: 1,
+      versi: 2,
       pemain: { nama: (o.nama || 'Masinis').trim() || 'Masinis' },
       posisi: awalStasiun,
       negaraDikunjungi: [awalStasiun.neg],
       waktu: { hari: hariMulai, menit: 420, skala: 1 }, // 07:00
       uang: {
         bankId: o.bankId || 'bca',
-        bankRp: 500000000, // Modal awal Rp500jt (cukup untuk operasional & DP ekspansi)
+        bankRp: 15000000, // Modal awal realistis tabungan pribadi masinis (Rp15jt)
         valas: {},
         pinjaman: [],
-        riwayat: [{ hari: hariMulai, ket: 'Modal Awal & Insentif Masinis', jumlah: 500000000 }]
+        riwayat: [{ hari: hariMulai, ket: 'Tabungan Awal Masinis', jumlah: 15000000 }]
       },
       armadaAktif: 'hsr_e250',
       armadaMilik: ['hsr_e250'],
-      rawat: { rel: 98, magnet: 98, suhuKoil: 38 },
+      rawat: { rel: 98, magnet: 98, suhuKoil: 36 },
       tarifMult: 1.0,
       karier: { tahap: 0, ruteAI: [] },
       statistik: {
@@ -178,42 +193,47 @@
     });
   }
 
-  /* Main loop */
-  function loop(ts) {
-    if (!LAST_TS) LAST_TS = ts;
-    var dtReal = Math.min(0.1, (ts - LAST_TS) / 1000);
-    LAST_TS = ts;
-
+  /* Tick simulasi berbasis Date.now() agar kebal sleep/throttle & tetap jalan saat tidak disentuh */
+  function stepSim(dtReal) {
+    if (!S) return;
+    if (S.waktu.skala !== 1 && S.waktu.skala !== 2) S.waktu.skala = 1;
     var env = getEnvNow();
-    if (S && S.trip && S.trip.aktif) {
-      var dtSim = dtReal * S.waktu.skala * 14; // 1 detik nyata = 14 detik simulasi pada 1x agar dinamis & seru
-      var posSebelum = g.MAG_RUTE.posisiDiRute(S.trip.rute, S.trip.jarakKm / Math.max(0.1, S.trip.rute.km));
-      var res = g.MAG_FISIKA.langkah(S, dtSim, env.cuaca);
-      var posSesudah = g.MAG_RUTE.posisiDiRute(S.trip.rute, S.trip.jarakKm / Math.max(0.1, S.trip.rute.km));
+    if (S.trip && S.trip.aktif) {
+      var totalSim = Math.min(36000, dtReal * S.waktu.skala * BASE_SIM_MULT); // cap catch-up 10 jam sim
+      var rem = totalSim;
+      var selesai = false;
+      var posAwal, posAkhir, res;
+      while (rem > 0 && S.trip && S.trip.aktif) {
+        var chunk = Math.min(2.0, rem);
+        posAwal = g.MAG_RUTE.posisiDiRute(S.trip.rute, S.trip.jarakKm / Math.max(0.1, S.trip.rute.km));
+        res = g.MAG_FISIKA.langkah(S, chunk, env.cuaca);
+        posAkhir = g.MAG_RUTE.posisiDiRute(S.trip.rute, S.trip.jarakKm / Math.max(0.1, S.trip.rute.km));
+        rem -= chunk;
 
-      // Notifikasi mendekati & melintasi perbatasan negara!
-      if (!posSebelum.dekatBatas && posSesudah.dekatBatas && !S.trip.notifDekatBatas) {
-        S.trip.notifDekatBatas = true;
-        showBorderBanner(
-          'Mendekati Perbatasan ' + S.trip.rute.ke.namaNeg,
-          S.trip.rute.posNama + ' · Siapkan izin lintas rel & cek zona waktu!',
-          S.trip.rute.ke.bendera
-        );
+        if (!posAwal.dekatBatas && posAkhir.dekatBatas && !S.trip.notifDekatBatas) {
+          S.trip.notifDekatBatas = true;
+          showBorderBanner(
+            'Mendekati Perbatasan ' + S.trip.rute.ke.namaNeg,
+            S.trip.rute.posNama + ' · Sistem listrik: ' + (S.trip.rute.sistemListrikB || '25 kV AC'),
+            S.trip.rute.ke.bendera
+          );
+        }
+        if (!posAwal.lewatBatas && posAkhir.lewatBatas && !S.trip.notifLewatBatas) {
+          S.trip.notifLewatBatas = true;
+          var mInfo = g.KK_LN.infoMataUang(S.trip.rute.ke.neg);
+          var trf = g.KK_LN.tarifListrikKwhRp(S.trip.rute.ke.neg);
+          showBorderBanner(
+            'Selamat Datang di ' + S.trip.rute.ke.namaNeg + '!',
+            'Mata uang: ' + mInfo.mata + ' (' + mInfo.simbol + ') · Listrik: ' + g.MAG_UANG.formatRp(trf) + '/kWh · ' + (S.trip.rute.sistemListrikB || ''),
+            S.trip.rute.ke.bendera
+          );
+        }
+        if (res.selesai) { selesai = true; break; }
       }
-      if (!posSebelum.lewatBatas && posSesudah.lewatBatas && !S.trip.notifLewatBatas) {
-        S.trip.notifLewatBatas = true;
-        var mInfo = g.KK_LN.infoMataUang(S.trip.rute.ke.neg);
-        var trf = g.KK_LN.tarifListrikKwhRp(S.trip.rute.ke.neg);
-        showBorderBanner(
-          'Selamat Datang di ' + S.trip.rute.ke.namaNeg + '!',
-          'Mata uang: ' + mInfo.mata + ' (' + mInfo.simbol + ') · Tarif listrik: ' + g.MAG_UANG.formatRp(trf) + '/kWh',
-          S.trip.rute.ke.bendera
-        );
-      }
 
-      if (g.MAG_SUARA) g.MAG_SUARA.update(S.trip.vKmh, S.trip.regenAktif, true);
+      if (g.MAG_SUARA && S.trip) g.MAG_SUARA.update(S.trip.vKmh, S.trip.regenAktif, true);
 
-      if (res.selesai) {
+      if (selesai && S.trip) {
         var tahapLama = S.karier.tahap;
         var hasil = g.MAG_FISIKA.selesaikanPerjalanan(S);
         var labaAI = g.MAG_KARIER.prosesRuteAI(S);
@@ -221,15 +241,41 @@
         g.MAG_SIMPAN.simpan(1, S);
         tampilRingkasanTiba(hasil, labaAI, S.karier.tahap > tahapLama ? S.karier.tahap : -1);
       }
-    } else if (g.MAG_SUARA) {
-      g.MAG_SUARA.update(0, false, false);
+    } else {
+      // Saat menunggu di stasiun, jam dunia tetap berjalan pelan agar langit/cuaca tetap hidup
+      S.waktu.menit += dtReal * 0.65 * S.waktu.skala;
+      while (S.waktu.menit >= 1440) {
+        S.waktu.menit -= 1440;
+        S.waktu.hari += 1;
+        if (g.MAG_UANG) g.MAG_UANG.bayarCicilanHarian(S);
+      }
+      if (g.MAG_SUARA) g.MAG_SUARA.update(0, false, false);
     }
 
-    g.MAG_ADEGAN.render(S, env.cuaca, env.mat, dtReal);
+    var now = Date.now();
+    if (now - LAST_SAVE_TS > 15000) {
+      LAST_SAVE_TS = now;
+      try { g.MAG_SIMPAN.simpan(1, S); } catch (e) {}
+    }
+  }
 
-    if (S && ts - LAST_UI_TS > 110) {
-      LAST_UI_TS = ts;
-      updateHUD(env);
+  /* Main loop tahan error (tidak pernah mati diam-diam) */
+  function loop(ts) {
+    try {
+      var now = Date.now();
+      var dtReal = Math.max(0, Math.min(600, (now - LAST_NOW) / 1000));
+      LAST_NOW = now;
+
+      if (S) stepSim(dtReal);
+      var env = getEnvNow();
+      g.MAG_ADEGAN.render(S, env.cuaca, env.mat, Math.min(0.1, dtReal));
+
+      if (S && now - LAST_UI_TS > 120) {
+        LAST_UI_TS = now;
+        updateHUD(env);
+      }
+    } catch (e) {
+      console.error('Loop guard:', e);
     }
     requestAnimationFrame(loop);
   }
@@ -280,19 +326,28 @@
       var ti = g.MAG_KARIER.infoTahap(naikTahap);
       promHtml = '<div class="kartu pilih"><h4>🎉 NAIK PANGKAT: ' + ti.ikon + ' ' + ti.nama + '</h4><p>' + ti.ket + '</p></div>';
     }
+    var rincianKeu = h.modeKaryawan
+      ? '<div class="baris-kv"><span>Status</span><b style="color:var(--cyan)">Karyawan (Masinis) — Listrik/Rel/Kru Ditanggung Perusahaan</b></div>' +
+        '<div class="baris-kv"><span>Gaji Trip (' + h.km + ' km)</span><b>' + g.MAG_UANG.formatRp(h.penghasilanBersih - h.bonusOtpRp + h.dendaTelatRp) + '</b></div>' +
+        '<div class="baris-kv"><span>Bonus OTP & Hemat Energi (' + h.persenRegen + '% regen)</span><b style="color:var(--emerald)">+' + g.MAG_UANG.formatRp(h.bonusOtpRp) + '</b></div>' +
+        (h.dendaTelatRp > 0 ? '<div class="baris-kv"><span>Potongan Keterlambatan</span><b style="color:var(--rose)">-' + g.MAG_UANG.formatRp(h.dendaTelatRp) + '</b></div>' : '') +
+        '<div class="baris-kv"><span>Info Biaya Perusahaan (Listrik + Rel)</span><span style="color:var(--muted)">' + g.MAG_UANG.formatRp(h.biayaListrikRp + h.biayaRawatRp) + '</span></div>'
+      : '<div class="baris-kv"><span>Tiket EKO (' + h.penumpang.eko + ') · BIS (' + h.penumpang.bis + ') · EKS (' + h.penumpang.eks + ')</span><b>' + g.MAG_UANG.formatRp(h.penumpang.pendapatanTiketRp) + '</b></div>' +
+        '<div class="baris-kv"><span>Bonus OTP</span><b style="color:var(--emerald)">+' + g.MAG_UANG.formatRp(h.bonusOtpRp) + '</b></div>' +
+        '<div class="baris-kv"><span>Listrik Lokal (' + h.kwhBersih + ' kWh · ' + h.negKe.toUpperCase() + ')</span><b style="color:var(--rose)">-' + g.MAG_UANG.formatRp(h.biayaListrikRp) + '</b></div>' +
+        '<div class="baris-kv"><span>Perawatan Rel & Magnet</span><b style="color:var(--rose)">-' + g.MAG_UANG.formatRp(h.biayaRawatRp) + '</b></div>' +
+        '<div class="baris-kv"><span>Track Access Fee & Kru</span><b style="color:var(--rose)">-' + g.MAG_UANG.formatRp(h.biayaTrackRp + h.biayaKruRp) + '</b></div>' +
+        (h.sewaArmadaRp > 0 ? '<div class="baris-kv"><span>Sewa Operasional Armada</span><b style="color:var(--rose)">-' + g.MAG_UANG.formatRp(h.sewaArmadaRp) + '</b></div>' : '') +
+        (h.dendaTelatRp > 0 ? '<div class="baris-kv"><span>Denda Keterlambatan</span><b style="color:var(--rose)">-' + g.MAG_UANG.formatRp(h.dendaTelatRp) + '</b></div>' : '') +
+        (labaAI > 0 ? '<div class="baris-kv"><span>Laba Bersih Rute AI</span><b style="color:var(--emerald)">+' + g.MAG_UANG.formatRp(labaAI) + '</b></div>' : '');
+
     var html = promHtml +
       '<div class="grid-3">' +
         '<div class="kartu"><span class="stat-label">Ketepatan Waktu</span><span class="stat-angka">' + (h.tepatWaktu ? '✅ Tepat' : '⚠️ +' + h.selisihMenit + 'm') + '</span><p>' + h.aktualMenit + ' / ' + h.jadwalMenit + ' menit</p></div>' +
-        '<div class="kartu"><span class="stat-label">Listrik Bersih</span><span class="stat-angka">' + h.kwhBersih + ' kWh</span><p>Pakai ' + h.kwhPakai + ' · Regen +' + h.kwhRegen + '</p></div>' +
-        '<div class="kartu"><span class="stat-label">Kenyamanan</span><span class="stat-angka">' + h.nyaman + '%</span><p>' + h.penumpang.total + ' penumpang (EKO ' + h.penumpang.eko + ' / BIS ' + h.penumpang.bis + ' / EKS ' + h.penumpang.eks + ')</p></div>' +
+        '<div class="kartu"><span class="stat-label">Listrik Bersih</span><span class="stat-angka">' + h.kwhBersih + ' kWh</span><p>Pakai ' + h.kwhPakai + ' · Regen +' + h.kwhRegen + ' (' + h.persenRegen + '%)</p></div>' +
+        '<div class="kartu"><span class="stat-label">Kepuasan Kelas</span><span class="stat-angka">' + h.nyaman + '%</span><p>EKO ' + h.puasEko + '% · BIS ' + h.puasBis + '% · EKS ' + h.puasEks + '%</p></div>' +
       '</div>' +
-      '<div class="kartu">' +
-        '<div class="baris-kv"><span>Pendapatan Tiket (3 Kelas)</span><b>' + g.MAG_UANG.formatRp(h.penumpang.pendapatanTiketRp) + '</b></div>' +
-        '<div class="baris-kv"><span>Bonus OTP / Efisiensi</span><b style="color:var(--emerald)">+' + g.MAG_UANG.formatRp(h.bonusOtpRp) + '</b></div>' +
-        '<div class="baris-kv"><span>Biaya Listrik Lokal (' + h.negKe.toUpperCase() + ')</span><b style="color:var(--rose)">-' + g.MAG_UANG.formatRp(h.biayaListrikRp) + '</b></div>' +
-        '<div class="baris-kv"><span>Biaya Perawatan Rel/Magnet</span><b style="color:var(--rose)">-' + g.MAG_UANG.formatRp(h.biayaRawatRp) + '</b></div>' +
-        (h.dendaTelatRp > 0 ? '<div class="baris-kv"><span>Denda Keterlambatan</span><b style="color:var(--rose)">-' + g.MAG_UANG.formatRp(h.dendaTelatRp) + '</b></div>' : '') +
-        (labaAI > 0 ? '<div class="baris-kv"><span>Laba Pasif Rute AI</span><b style="color:var(--emerald)">+' + g.MAG_UANG.formatRp(labaAI) + '</b></div>' : '') +
+      '<div class="kartu">' + rincianKeu +
         '<hr style="border-color:var(--line);width:100%">' +
         '<div class="baris-kv"><span><b>Total Masuk Rekening</b></span><b style="font-size:15px;color:' + (h.penghasilanBersih >= 0 ? 'var(--emerald)' : 'var(--rose)') + '">' + (h.penghasilanBersih >= 0 ? '+' : '') + g.MAG_UANG.formatRp(h.penghasilanBersih) + '</b></div>' +
       '</div>' +
@@ -331,10 +386,11 @@
         listEl.innerHTML = rutes.map(function (r) {
           var est = g.MAG_UANG.generatePenumpang(S, r, armada, S.tarifMult);
           var badgeNeg = r.lintasNegara ? '<span class="badge kuning">🛂 Lintas Negara</span>' : '<span class="badge hijau">Domestik</span>';
+          var badgeLaut = r.lintasLaut ? ' <span class="badge">🚇 ' + (r.namaTerowongan || 'Bawah Laut') + '</span>' : '';
           return '<div class="rute-item">' +
             '<div class="rute-item-info">' +
-              '<b>' + r.ke.bendera + ' ' + r.ke.nama + ' ' + badgeNeg + '</b>' +
-              '<small>' + r.km + ' km · Jadwal ' + r.menitJadwal + ' mnt · Est. ' + est.total + ' pnp · Tiket EKO ' + g.MAG_UANG.formatRp(est.hEko) + ' · EKS ' + g.MAG_UANG.formatRp(est.hEks) + '</small>' +
+              '<b>' + r.ke.bendera + ' ' + r.ke.nama + ' ' + badgeNeg + badgeLaut + '</b>' +
+              '<small>' + r.km + ' km · Jadwal ' + r.menitJadwal + ' mnt · ' + (r.sistemListrikB || '') + ' · Est. ' + est.total + ' pnp · EKO ' + g.MAG_UANG.formatRp(est.hEko) + '</small>' +
             '</div>' +
             '<button class="btn-aksi" data-go="' + r.ke.id + '"' + (S.trip ? ' disabled' : '') + '>Berangkat</button>' +
           '</div>';
@@ -359,34 +415,39 @@
   /* ====== MODAL ARMADA & PERAWATAN ====== */
   function modalArmada() {
     var armada = g.MAG_ARMADA.cari(S.armadaAktif);
-    var biayaRel = Math.round((100 - S.rawat.rel) * 650000);
-    var biayaMag = Math.round((100 - S.rawat.magnet) * 950000);
-    var biayaCool = S.rawat.suhuKoil > 42 ? Math.round((S.rawat.suhuKoil - 38) * 180000) : 0;
+    var isKaryawan = S.karier.tahap === 0;
+    var biayaRel = isKaryawan ? 0 : Math.round((100 - S.rawat.rel) * 650000);
+    var biayaMag = isKaryawan ? 0 : Math.round((100 - S.rawat.magnet) * 950000);
+    var biayaCool = (isKaryawan || S.rawat.suhuKoil <= 42) ? 0 : Math.round((S.rawat.suhuKoil - 38) * 180000);
 
     var html =
+      (isKaryawan ? '<div class="kartu pilih"><p>ℹ️ Tahap <b>Masinis (Karyawan)</b>: Anda mengemudikan rangkaian inventaris perusahaan. Servis & inspeksi depo ditanggung perusahaan.</p></div>' : '') +
       '<div class="grid-3">' +
         '<div class="kartu"><h4>Rel / Guideway <span class="badge">' + Math.round(S.rawat.rel) + '%</span></h4>' +
           '<div class="bar-meter ' + (S.rawat.rel < 40 ? 'bad' : S.rawat.rel < 70 ? 'warn' : '') + '"><span style="width:' + S.rawat.rel + '%"></span></div>' +
-          '<button class="btn-aksi hijau" id="bt-rep-rel"' + (biayaRel < 50000 ? ' disabled' : '') + '>Rawat (' + g.MAG_UANG.formatRp(biayaRel) + ')</button></div>' +
+          '<button class="btn-aksi hijau" id="bt-rep-rel"' + (S.rawat.rel >= 99 ? ' disabled' : '') + '>' + (isKaryawan ? 'Jadwalkan Servis (Perusahaan)' : 'Rawat (' + g.MAG_UANG.formatRp(biayaRel) + ')') + '</button></div>' +
         '<div class="kartu"><h4>Koil Magnet <span class="badge">' + Math.round(S.rawat.magnet) + '%</span></h4>' +
           '<div class="bar-meter ' + (S.rawat.magnet < 35 ? 'bad' : S.rawat.magnet < 65 ? 'warn' : '') + '"><span style="width:' + S.rawat.magnet + '%"></span></div>' +
-          '<button class="btn-aksi hijau" id="bt-rep-mag"' + (biayaMag < 50000 ? ' disabled' : '') + '>Servis (' + g.MAG_UANG.formatRp(biayaMag) + ')</button></div>' +
+          '<button class="btn-aksi hijau" id="bt-rep-mag"' + (S.rawat.magnet >= 99 ? ' disabled' : '') + '>' + (isKaryawan ? 'Inspeksi Koil (Perusahaan)' : 'Servis (' + g.MAG_UANG.formatRp(biayaMag) + ')') + '</button></div>' +
         '<div class="kartu"><h4>Pendingin Kriogenik <span class="badge">' + Math.round(S.rawat.suhuKoil) + '°C</span></h4>' +
           '<div class="bar-meter ' + (S.rawat.suhuKoil > 85 ? 'bad' : S.rawat.suhuKoil > 68 ? 'warn' : '') + '"><span style="width:' + Math.min(100, S.rawat.suhuKoil) + '%"></span></div>' +
-          '<button class="btn-aksi" id="bt-rep-cool"' + (biayaCool < 50000 ? ' disabled' : '') + '>Dinginkan (' + g.MAG_UANG.formatRp(biayaCool) + ')</button></div>' +
+          '<button class="btn-aksi" id="bt-rep-cool"' + (S.rawat.suhuKoil <= 42 ? ' disabled' : '') + '>' + (isKaryawan ? 'Dinginkan (Perusahaan)' : 'Dinginkan (' + g.MAG_UANG.formatRp(biayaCool) + ')') + '</button></div>' +
       '</div>' +
       '<h4 style="margin:4px 0 0">Katalog Armada HSR & Maglev</h4>' +
       '<div class="grid-auto">' + g.MAG_ARMADA.DAFTAR.map(function (a) {
         var milik = S.armadaMilik.indexOf(a.id) >= 0;
         var aktif = S.armadaAktif === a.id;
         var kunci = S.karier.tahap < a.karierMin;
+        var dpKontrak = Math.round(a.hargaRp * 0.15);
         var btn = aktif ? '<button class="btn-aksi netral" disabled>Aktif Digunakan</button>'
           : milik ? '<button class="btn-aksi hijau" data-pakai="' + a.id + '">Gunakan</button>'
           : kunci ? '<button class="btn-aksi netral" disabled>Butuh ' + g.MAG_KARIER.infoTahap(a.karierMin).nama + '</button>'
-          : '<button class="btn-aksi" data-beli="' + a.id + '">Beli / Sewa Lisensi (' + g.MAG_UANG.formatRp(Math.round(a.hargaRp * 0.002)) + ')</button>';
+          : '<button class="btn-aksi" data-beli="' + a.id + '">Kontrak / DP 15% (' + g.MAG_UANG.formatRp(dpKontrak) + ')</button>';
         return '<div class="kartu ' + (aktif ? 'pilih' : '') + '">' +
           '<h4>' + a.kode + ' <span class="badge ' + (a.tipe === 'maglev' ? 'ungu' : '') + '">' + a.vMax + ' km/j</span></h4>' +
           '<p><b>' + a.nama + '</b><br>' + a.ket + '</p>' +
+          '<div class="baris-kv"><span>Harga Unit</span><b>' + g.MAG_UANG.formatRp(a.hargaRp) + '</b></div>' +
+          '<div class="baris-kv"><span>Sewa / Hari</span><b>' + g.MAG_UANG.formatRp(a.sewaHarianRp) + '</b></div>' +
           '<div class="baris-kv"><span>Kapasitas</span><b>' + a.kapEko + ' / ' + a.kapBis + ' / ' + a.kapEks + '</b></div>' +
           '<div class="baris-kv"><span>Daya / Regen</span><b>' + a.dayaMw + ' MW · ' + Math.round(a.regenEff * 100) + '%</b></div>' +
           btn + '</div>';
@@ -394,16 +455,22 @@
 
     bukaModal('🚄 Armada, Depo & Perawatan Magnet', html, function (root) {
       root.querySelector('#bt-rep-rel').onclick = function () {
-        if (S.uang.bankRp < biayaRel) return showToast('Saldo bank tidak cukup.');
-        S.uang.bankRp -= biayaRel; S.rawat.rel = 100; g.MAG_UANG.catatRiwayat(S, 'Perawatan Rel/Guideway', -biayaRel); modalArmada();
+        if (!isKaryawan && S.uang.bankRp < biayaRel) return showToast('Saldo bank tidak cukup.');
+        S.uang.bankRp -= biayaRel; S.rawat.rel = 100;
+        if (!isKaryawan) g.MAG_UANG.catatRiwayat(S, 'Perawatan Rel/Guideway', -biayaRel);
+        showToast('Rel / Guideway selesai diservis!'); modalArmada();
       };
       root.querySelector('#bt-rep-mag').onclick = function () {
-        if (S.uang.bankRp < biayaMag) return showToast('Saldo bank tidak cukup.');
-        S.uang.bankRp -= biayaMag; S.rawat.magnet = 100; g.MAG_UANG.catatRiwayat(S, 'Servis Koil Magnet', -biayaMag); modalArmada();
+        if (!isKaryawan && S.uang.bankRp < biayaMag) return showToast('Saldo bank tidak cukup.');
+        S.uang.bankRp -= biayaMag; S.rawat.magnet = 100;
+        if (!isKaryawan) g.MAG_UANG.catatRiwayat(S, 'Servis Koil Magnet', -biayaMag);
+        showToast('Koil magnet kembali 100%!'); modalArmada();
       };
       root.querySelector('#bt-rep-cool').onclick = function () {
-        if (S.uang.bankRp < biayaCool) return showToast('Saldo bank tidak cukup.');
-        S.uang.bankRp -= biayaCool; S.rawat.suhuKoil = 36; g.MAG_UANG.catatRiwayat(S, 'Isi Ulang Pendingin Kriogenik', -biayaCool); modalArmada();
+        if (!isKaryawan && S.uang.bankRp < biayaCool) return showToast('Saldo bank tidak cukup.');
+        S.uang.bankRp -= biayaCool; S.rawat.suhuKoil = 36;
+        if (!isKaryawan) g.MAG_UANG.catatRiwayat(S, 'Isi Ulang Pendingin Kriogenik', -biayaCool);
+        showToast('Suhu koil kriogenik kembali normal (36°C)!'); modalArmada();
       };
       root.querySelectorAll('[data-pakai]').forEach(function (b) {
         b.onclick = function () { S.armadaAktif = b.dataset.pakai; showToast('Armada diganti ke ' + b.dataset.pakai.toUpperCase()); modalArmada(); };
@@ -411,12 +478,12 @@
       root.querySelectorAll('[data-beli]').forEach(function (b) {
         b.onclick = function () {
           var a = g.MAG_ARMADA.cari(b.dataset.beli);
-          var dp = Math.round(a.hargaRp * 0.002); // lisensi/DP realistis untuk progresi awal yang seru
-          if (S.uang.bankRp < dp) return showToast('Saldo kurang. Butuh ' + g.MAG_UANG.formatRp(dp) + ' (ajukan kredit di Bank Dunia!).');
+          var dp = Math.round(a.hargaRp * 0.15);
+          if (S.uang.bankRp < dp) return showToast('Saldo kurang. Butuh DP 15%: ' + g.MAG_UANG.formatRp(dp));
           S.uang.bankRp -= dp;
           S.armadaMilik.push(a.id);
           S.armadaAktif = a.id;
-          g.MAG_UANG.catatRiwayat(S, 'Lisensi Armada ' + a.kode, -dp);
+          g.MAG_UANG.catatRiwayat(S, 'DP 15% Armada ' + a.kode, -dp);
           showToast('Berhasil memiliki & mengaktifkan ' + a.nama + '!');
           modalArmada();
         };
@@ -431,17 +498,32 @@
     var banks = g.KK_LN.daftarBankNegara(neg);
     var mInfo = g.KK_LN.infoMataUang(neg);
     var totalUtang = S.uang.pinjaman.reduce(function (a, x) { return a + x.sisa; }, 0);
+    var limitK = g.MAG_UANG.limitKredit(S);
+    var bungaPct = (g.MAG_UANG.bungaTahunan(S) * 100).toFixed(1);
     var tarifListrik = g.KK_LN.tarifListrikKwhRp(neg);
+    var opsiPinjam = S.karier.tahap >= 2
+      ? [[10e9, 'Rp10M (Koridor Baru)'], [50e9, 'Rp50M (Ekspansi Regional)'], [150e9, 'Rp150M (Armada HSR)']]
+      : S.karier.tahap === 1
+      ? [[250e6, 'Rp250jt (Operasional)'], [750e6, 'Rp750jt (Sewa & Rute)'], [1500e6, 'Rp1,5M (Modal Ekspansi)']]
+      : [[10e6, 'Rp10jt (KTA Pribadi)'], [25e6, 'Rp25jt (Tabungan Modal)'], [40e6, 'Rp40jt (Modal Operator)']];
 
     var valasKeys = Object.keys(S.uang.valas || {});
     var valasHtml = valasKeys.length
-      ? valasKeys.map(function (k) { return '<span class="badge">' + k + ': ' + S.uang.valas[k].toLocaleString('id-ID') + '</span>'; }).join(' ')
+      ? valasKeys.map(function (k) {
+          return '<button class="pill-btn" data-fx-back="' + k + '" title="Tukar balik ke IDR">' + k + ': ' + S.uang.valas[k].toLocaleString('id-ID') + ' ↩</button>';
+        }).join(' ')
       : '<span style="color:var(--muted);font-size:11px">Belum ada valas asing</span>';
+
+    var pinjamListHtml = S.uang.pinjaman.length
+      ? S.uang.pinjaman.map(function (p) {
+          return '<div class="baris-kv"><span>' + p.bank + ' (sisa ' + g.MAG_UANG.formatRp(p.sisa) + ' · jt. tempo ' + (p.sisaHariJatuhTempo || 30) + ' hr)</span><button class="btn-aksi netral" data-lunasi="' + p.id + '">Lunasi</button></div>';
+        }).join('')
+      : '';
 
     var html =
       '<div class="grid-2">' +
-        '<div class="kartu"><span class="stat-label">Saldo Bank Utama (Setara IDR)</span><span class="stat-angka" style="color:var(--emerald)">' + g.MAG_UANG.formatRp(S.uang.bankRp) + '</span><p>Di negara aktif (' + g.KK_LN.namaNegara(neg) + '): <b>' + g.MAG_UANG.formatLokal(S.uang.bankRp, neg) + '</b><br>Kurs: 1 ' + mInfo.mata + ' ≈ Rp' + Math.round(mInfo.kurs).toLocaleString('id-ID') + '<br>Tarif listrik lokal: <b>' + g.MAG_UANG.formatRp(tarifListrik) + '/kWh</b></p></div>' +
-        '<div class="kartu"><span class="stat-label">Total Pinjaman / Kredit</span><span class="stat-angka" style="color:' + (totalUtang > 0 ? 'var(--amber)' : 'var(--cyan)') + '">' + g.MAG_UANG.formatRp(totalUtang) + '</span><p>' + S.uang.pinjaman.length + ' kontrak aktif · Cicilan dipotong otomatis tiap hari game.</p><div>' + valasHtml + '</div></div>' +
+        '<div class="kartu"><span class="stat-label">Saldo Bank Utama (Setara IDR)</span><span class="stat-angka" style="color:var(--emerald)">' + g.MAG_UANG.formatRp(S.uang.bankRp) + '</span><p>Di negara aktif (' + g.KK_LN.namaNegara(neg) + '): <b>' + g.MAG_UANG.formatLokal(S.uang.bankRp, neg) + '</b><br>Kurs: 1 ' + mInfo.mata + ' ≈ Rp' + Math.round(mInfo.kurs).toLocaleString('id-ID') + '<br>Listrik lokal: <b>' + g.MAG_UANG.formatRp(tarifListrik) + '/kWh</b> · Limit kredit: <b>' + g.MAG_UANG.formatRp(limitK) + '</b></p></div>' +
+        '<div class="kartu"><span class="stat-label">Total Pinjaman / Kredit (' + bungaPct + '%/thn)</span><span class="stat-angka" style="color:' + (totalUtang > 0 ? 'var(--amber)' : 'var(--cyan)') + '">' + g.MAG_UANG.formatRp(totalUtang) + '</span><p>' + S.uang.pinjaman.length + ' kontrak aktif · Cicilan jatuh tempo tiap 30 hari game.</p><div style="display:flex;gap:5px;flex-wrap:wrap">' + valasHtml + '</div>' + pinjamListHtml + '</div>' +
       '</div>' +
       '<div class="kartu"><h4>🏦 Bank Dunia di ' + g.KK_LN.benderaNegara(neg) + ' ' + g.KK_LN.namaNegara(neg) + ' (5 Bank Asli)</h4>' +
         '<div class="grid-auto">' + banks.slice(0, 5).map(function (b) {
@@ -449,10 +531,10 @@
         }).join('') + '</div></div>' +
       '<div class="grid-2">' +
         '<div class="kartu"><h4>Ajukan Kredit / Pinjaman Bank</h4>' +
-          '<select id="in-pinjam-amt" class="inp"><option value="100000000">Rp100jt (Operasional)</option><option value="350000000">Rp350jt (Ekspansi Rute)</option><option value="800000000">Rp800jt (Armada Maglev)</option></select>' +
+          '<select id="in-pinjam-amt" class="inp">' + opsiPinjam.map(function (o) { return '<option value="' + o[0] + '">' + o[1] + '</option>'; }).join('') + '</select>' +
           '<button class="btn-aksi kuning" id="bt-pinjam">Ajukan Pinjaman (Tenor 24 bln)</button></div>' +
         '<div class="kartu"><h4>Tukar Valas (' + mInfo.mata + ')</h4>' +
-          '<input id="in-fx-amt" class="inp" type="number" value="10000000" min="1000000" step="1000000">' +
+          '<input id="in-fx-amt" class="inp" type="number" value="5000000" min="500000" step="500000">' +
           '<button class="btn-aksi" id="bt-fx"' + (neg === 'id' ? ' disabled' : '') + '>Tukar dari Bank ke ' + mInfo.mata + ' (fee 1,2%)</button></div>' +
       '</div>' +
       '<div class="kartu"><h4>Mutasi Terakhir</h4>' +
@@ -468,6 +550,22 @@
         showToast('Pinjaman cair ' + g.MAG_UANG.formatRp(amt) + '! Cicilan ' + g.MAG_UANG.formatRp(res.cicilan) + '/bln.');
         modalBank();
       };
+      root.querySelectorAll('[data-lunasi]').forEach(function (b) {
+        b.onclick = function () {
+          var res = g.MAG_UANG.lunasiPinjaman(S, b.dataset.lunasi);
+          if (!res.ok) return showToast(res.pesan);
+          showToast('Kredit lunas: ' + g.MAG_UANG.formatRp(res.lunas));
+          modalBank();
+        };
+      });
+      root.querySelectorAll('[data-fx-back]').forEach(function (b) {
+        b.onclick = function () {
+          var res = g.MAG_UANG.tukarValasKeBank(S, b.dataset.fxBack);
+          if (!res.ok) return showToast(res.pesan);
+          showToast('Valas ditukar ke bank: +' + g.MAG_UANG.formatRp(res.bersihRp));
+          modalBank();
+        };
+      });
       var btFx = root.querySelector('#bt-fx');
       if (btFx) btFx.onclick = function () {
         var amt = parseInt(root.querySelector('#in-fx-amt').value, 10);
@@ -525,7 +623,7 @@
     var slots = g.MAG_SIMPAN.daftarSlot();
     var html =
       '<div class="kartu"><div class="baris-kv"><span>Efek Suara & Dengung Maglev</span><button class="btn-aksi ' + (g.MAG_SUARA.apakahAktif() ? 'hijau' : 'netral') + '" id="bt-toggle-suara">' + (g.MAG_SUARA.apakahAktif() ? '🔊 Aktif' : '🔇 Bisu') + '</button></div>' +
-        '<p>Kontrol Keyboard: <b>W / ↑</b> tambah daya · <b>S / ↓</b> rem regeneratif · <b>Space</b> rem darurat · <b>A</b> ATO autopilot · <b>H</b> klakson · <b>1 / 2 / 4</b> kecepatan waktu.</p></div>' +
+        '<p>Kontrol Keyboard: <b>W / ↑</b> tambah daya · <b>S / ↓</b> rem regeneratif · <b>Space</b> rem darurat · <b>A</b> ATO autopilot · <b>H</b> klakson · <b>1 / 2</b> kecepatan waktu.</p></div>' +
       slots.map(function (sl) {
         var r = sl.ringkas || {};
         return '<div class="rute-item">' +
@@ -566,6 +664,7 @@
     $('kokpit').hidden = false;
     $('status-kanan').hidden = false;
     if (g.MAG_SUARA) g.MAG_SUARA.mulaiLoop();
+    mintaWakeLock();
     updateHUD(getEnvNow());
   }
 
@@ -659,8 +758,27 @@
       else if (e.key === 'h' || e.key === 'H') { if (g.MAG_SUARA) g.MAG_SUARA.klakson(); }
       else if (e.key === '1') S.waktu.skala = 1;
       else if (e.key === '2') S.waktu.skala = 2;
-      else if (e.key === '4') S.waktu.skala = 4;
     });
+
+    // Anti-mati saat tab di-background / HP tidak disentuh: re-acquire Wake Lock & catch-up simulasi
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible') {
+        mintaWakeLock();
+        var now = Date.now();
+        var gap = Math.max(0, Math.min(600, (now - LAST_NOW) / 1000));
+        LAST_NOW = now;
+        if (S && gap > 0.2) stepSim(gap);
+      }
+    });
+    setInterval(function () {
+      if (!S) return;
+      var now = Date.now();
+      var gap = (now - LAST_NOW) / 1000;
+      if (gap >= 0.45) {
+        LAST_NOW = now;
+        try { stepSim(Math.min(600, gap)); } catch (e) {}
+      }
+    }, 500);
 
     $('btn-tetap-portrait').onclick = function () { $('putar-hp').classList.remove('tampil'); };
   }

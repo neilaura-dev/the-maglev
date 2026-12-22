@@ -102,7 +102,20 @@
     return out;
   }
 
-  /* Buat objek koridor/rute rel cepat antara 2 stasiun dengan deteksi perbatasan negara */
+  /* Deteksi tegangan / sistem listrik kereta cepat per negara */
+  function sistemListrikNegara(neg, armada) {
+    if (armada && armada.tipe === 'maglev') return 'LSM Guideway (3–20 kV)';
+    var map = {
+      id: '25 kV 50Hz AC', cn: '25 kV 50Hz AC', jp: '25 kV 50/60Hz AC', kr: '25 kV 60Hz AC',
+      fr: '25 kV 50Hz AC', es: '25 kV 50Hz AC', gb: '25 kV 50Hz AC', it: '25 kV 50Hz AC',
+      de: '15 kV 16.7Hz AC', ch: '15 kV 16.7Hz AC', at: '15 kV 16.7Hz AC', se: '15 kV 16.7Hz AC', no: '15 kV 16.7Hz AC',
+      nl: '25 kV / 1.5 kV DC', be: '25 kV / 3 kV DC', my: '25 kV 50Hz AC', th: '25 kV 50Hz AC', sg: '25 kV 50Hz AC',
+      us: '25 kV 60Hz AC', tr: '25 kV 50Hz AC', sa: '25 kV 50Hz AC', ru: '25 kV 50Hz AC', 'in': '25 kV 50Hz AC'
+    };
+    return map[neg || 'id'] || '25 kV 50Hz AC';
+  }
+
+  /* Buat objek koridor/rute rel cepat antara 2 stasiun dengan deteksi perbatasan negara & selat/terowongan */
   function buatRute(dariId, keId, armada) {
     var a = typeof dariId === 'object' ? dariId : cariStasiun(dariId);
     var b = typeof keId === 'object' ? keId : cariStasiun(keId);
@@ -111,6 +124,25 @@
     var kmGaris = Math.max(12, haversineKm(a.lat, a.lon, b.lat, b.lon));
     var kmRel = Math.round(kmGaris * 1.12); // sedikit lebih lurus dari jalan raya
     var lintasNegara = a.neg !== b.neg;
+
+    // Deteksi terowongan/jembatan bawah laut untuk rute antarpulau/selat terkenal
+    var pA = (a.prov || '').toLowerCase(), pB = (b.prov || '').toLowerCase();
+    var lintasLaut = false;
+    var namaTerowongan = '';
+    if (a.neg === 'id' && b.neg === 'id') {
+      var jawaA = /jakarta|banten|jawa|yogyakarta/.test(pA), jawaB = /jakarta|banten|jawa|yogyakarta/.test(pB);
+      var sumA = /aceh|sumat|riau|jambi|bengkulu|lampung|bangka|kepri/.test(pA), sumB = /aceh|sumat|riau|jambi|bengkulu|lampung|bangka|kepri/.test(pB);
+      var baliA = /bali|nusa tenggara/.test(pA), baliB = /bali|nusa tenggara/.test(pB);
+      if ((jawaA && sumB) || (sumA && jawaB)) { lintasLaut = true; namaTerowongan = 'Terowongan Bawah Laut Selat Sunda'; }
+      else if ((jawaA && baliB) || (baliA && jawaB)) { lintasLaut = true; namaTerowongan = 'Jembatan/Terowongan Selat Bali'; }
+      else if (a.medan === 'pulau' || b.medan === 'pulau') { lintasLaut = true; namaTerowongan = 'Koridor Bawah Laut Antar-Pulau'; }
+    } else if ((a.neg === 'gb' && b.neg === 'fr') || (a.neg === 'fr' && b.neg === 'gb')) {
+      lintasLaut = true; namaTerowongan = 'Channel Tunnel (Eurotunnel)';
+    } else if ((a.neg === 'id' && (b.neg === 'sg' || b.neg === 'my')) || (b.neg === 'id' && (a.neg === 'sg' || a.neg === 'my'))) {
+      lintasLaut = true; namaTerowongan = 'Terowongan Selat Malaka / Singapura';
+    } else if (kmRel > 450 && (a.medan === 'pesisir' && b.medan === 'pesisir') && lintasNegara) {
+      lintasLaut = true; namaTerowongan = 'Terowongan Bawah Laut Internasional';
+    }
 
     // Cari nama pos lintas batas dari KK_LN.POS jika relevan
     var posInfo = null;
@@ -121,9 +153,9 @@
       }) || null;
     }
 
-    // Estimasi waktu tempuh jadwal (menit game) agar OTP realistis
-    var vRata = Math.max(160, (armada ? armada.vMax : 350) * 0.78);
-    var menitJadwal = Math.max(12, Math.round((kmRel / vRata) * 60 + 4));
+    // Estimasi waktu tempuh jadwal realistis (termasuk akselerasi, deselerasi, & dwell stasiun)
+    var vCruise = Math.max(150, (armada ? armada.vMax : 300) * (lintasLaut ? 0.80 : 0.88));
+    var menitJadwal = Math.max(14, Math.round((kmRel / vCruise) * 60 + 6 + (lintasNegara ? 4 : 0)));
 
     return {
       id: a.id + '__' + b.id,
@@ -131,18 +163,23 @@
       ke: b,
       km: kmRel,
       lintasNegara: lintasNegara,
+      lintasLaut: lintasLaut,
+      namaTerowongan: namaTerowongan,
       batasFraksi: lintasNegara ? (0.42 + (kmRel % 17) / 100) : -1,
       posNama: posInfo ? posInfo.nama : (lintasNegara ? ('Pos Imigrasi Rel ' + a.namaNeg + ' ↔ ' + b.namaNeg) : ''),
+      sistemListrikA: sistemListrikNegara(a.neg, armada),
+      sistemListrikB: sistemListrikNegara(b.neg, armada),
       menitJadwal: menitJadwal,
-      medan: b.medan === 'gunung' || a.medan === 'gunung' ? 'gunung'
+      medan: lintasLaut ? 'pesisir'
+        : b.medan === 'gunung' || a.medan === 'gunung' ? 'gunung'
         : b.medan === 'gurun' || a.medan === 'gurun' ? 'gurun'
         : b.medan === 'pesisir' || b.medan === 'pantai' ? 'pesisir'
         : 'kota',
-      terowongan: kmRel > 280 && (b.medan === 'gunung' || a.medan === 'gunung' || lintasNegara)
+      terowongan: lintasLaut || (kmRel > 280 && (b.medan === 'gunung' || a.medan === 'gunung'))
     };
   }
 
-  /* Rekomendasi rute terdekat & rute internasional menarik dari stasiun saat ini */
+  /* Rekomendasi rute memprioritaskan kota besar / hub populer dengan jarak HSR ideal */
   function rekomendasiRute(dariId, armada, maks) {
     var asal = cariStasiun(dariId);
     if (!asal) return [];
@@ -151,20 +188,27 @@
     for (var i = 0; i < list.length; i++) {
       var s = list[i];
       if (s.id === asal.id) continue;
+      if ((s.pop || 0) < 60000 && POPULER_IDS.indexOf(s.id) < 0) continue; // hindari pulau/desa kecil dari rekomendasi utama
       var d = haversineKm(asal.lat, asal.lon, s.lat, s.lon);
-      if (d < 25 || d > 2400) continue;
-      if (s.neg === asal.neg && d <= 1200) domestik.push({ s: s, d: d });
-      else if (s.neg !== asal.neg && d <= 2000) intl.push({ s: s, d: d });
+      if (d < 45 || d > 2200) continue;
+      // Skor popularitas: utamakan hub utama / ibu kota provinsi & negara berpenduduk besar
+      var isHub = POPULER_IDS.indexOf(s.id) >= 0;
+      var isKotaBesar = /^Kota\s/i.test(s.kota);
+      var popSkor = Math.log10(Math.max(50000, s.pop || 100000));
+      var distSkor = 1.0 - Math.min(0.45, Math.abs(d - 320) / 1600);
+      var skor = popSkor * 1.8 + distSkor * 1.4 + (isKotaBesar ? 2.0 : 0) + (isHub ? 6.5 : 0);
+      if (s.neg === asal.neg && d <= 1200) domestik.push({ s: s, d: d, skor: skor });
+      else if (s.neg !== asal.neg && d <= 2000) intl.push({ s: s, d: d, skor: skor - d * 0.0008 });
     }
-    domestik.sort(function (x, y) { return Math.abs(x.d - 240) - Math.abs(y.d - 240); });
-    intl.sort(function (x, y) { return x.d - y.d; });
+    domestik.sort(function (x, y) { return y.skor - x.skor; });
+    intl.sort(function (x, y) { return y.skor - x.skor; });
 
     var pilih = [];
     var used = {};
-    domestik.slice(0, 6).forEach(function (x) { if (!used[x.s.id]) { used[x.s.id] = 1; pilih.push(x.s); } });
+    domestik.slice(0, 7).forEach(function (x) { if (!used[x.s.id]) { used[x.s.id] = 1; pilih.push(x.s); } });
     var negUsed = {};
     intl.forEach(function (x) {
-      if (pilih.length >= (maks || 10)) return;
+      if (pilih.length >= (maks || 12)) return;
       if (!negUsed[x.s.neg] && !used[x.s.id]) {
         negUsed[x.s.neg] = 1; used[x.s.id] = 1; pilih.push(x.s);
       }
@@ -191,6 +235,7 @@
 
   g.MAG_RUTE = {
     haversineKm: haversineKm,
+    sistemListrikNegara: sistemListrikNegara,
     semuaStasiun: semuaStasiun,
     cariStasiun: cariStasiun,
     stasiunPopuler: stasiunPopuler,

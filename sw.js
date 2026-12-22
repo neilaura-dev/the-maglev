@@ -1,5 +1,5 @@
 /* sw.js — Service Worker PWA untuk The Maglev (kompatibel subpath GitHub Pages) */
-var CACHE = 'the-maglev-v1';
+var CACHE = 'the-maglev-v2';
 var CORE = [
   './',
   './index.html',

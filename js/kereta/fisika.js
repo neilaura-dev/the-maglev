@@ -1,4 +1,4 @@
-/* fisika.js — Simulasi fisika kereta cepat / Maglev, energi kWh + regenerasi, perawatan rel/magnet & OTP */
+/* fisika.js — Fisika kereta cepat / Maglev realistis: energi kWh, rem regeneratif (18–35%), koil kriogenik, rel, & OTP */
 (function (g) {
   'use strict';
 
@@ -6,37 +6,36 @@
   function hitungBatasAman(armada, cuaca, rawat, rute) {
     var v = armada.vMax;
     if (cuaca && cuaca.batasVMult) v *= cuaca.batasVMult;
-    // Degradasi jika kondisi rel atau magnet rendah
-    var relFactor = (rawat.rel < 40) ? 0.65 : (rawat.rel < 70) ? 0.85 : 1.0;
-    var magFactor = (rawat.magnet < 35) ? 0.58 : (rawat.magnet < 65) ? 0.82 : 1.0;
-    var coolFactor = (rawat.suhuKoil > 92) ? 0.72 : (rawat.suhuKoil > 80) ? 0.88 : 1.0;
+    if (rute && rute.lintasLaut) v = Math.min(v, armada.tipe === 'maglev' ? 380 : 260); // batas aman terowongan bawah laut
+    var relFactor = (rawat.rel < 35) ? 0.65 : (rawat.rel < 65) ? 0.86 : 1.0;
+    var magFactor = (rawat.magnet < 35) ? 0.60 : (rawat.magnet < 65) ? 0.84 : 1.0;
+    var coolFactor = (rawat.suhuKoil > 92) ? 0.72 : (rawat.suhuKoil > 82) ? 0.88 : 1.0;
     v *= Math.min(relFactor, magFactor, coolFactor);
-    // Mendekati stasiun tujuan: perlambat otomatis untuk panduan visual
     if (rute && rute.sisaKm != null && rute.sisaKm < 22) {
       v = Math.min(v, Math.max(35, Math.sqrt(rute.sisaKm) * 95));
     }
     return Math.max(60, Math.round(v / 5) * 5);
   }
 
-  /* Update 1 langkah simulasi (dtDetik = detik waktu nyata * percepatan) */
+  /* Hitung 1 langkah simulasi fisika */
   function langkah(S, dtSimDetik, cuaca) {
     var trip = S.trip;
     if (!trip || !trip.aktif) return { selesai: false };
     var armada = g.MAG_ARMADA.cari(S.armadaAktif);
     var rawat = S.rawat;
 
-    // 1. Batas aman saat ini
     var sisaKm = Math.max(0, trip.rute.km - trip.jarakKm);
-    var batasAman = hitungBatasAman(armada, cuaca, rawat, { sisaKm: sisaKm });
+    var batasJalur = hitungBatasAman(armada, cuaca, rawat, { sisaKm: null, lintasLaut: trip.rute.lintasLaut });
+    var batasAman = hitungBatasAman(armada, cuaca, rawat, { sisaKm: sisaKm, lintasLaut: trip.rute.lintasLaut });
     trip.batasAman = batasAman;
 
-    // 2. Autopilot ATO (menjaga kecepatan ideal & mengerem halus saat masuk stasiun)
+    // 1. Autopilot ATO (akselerasi efisien + deselerasi halus menggunakan rem regeneratif)
     if (trip.ato) {
-      var target = Math.min(armada.vMax * 0.96, batasAman - 4);
+      var target = Math.min(armada.vMax * 0.96, batasAman - 3);
       if (sisaKm < 22) target = Math.min(target, Math.max(0, Math.sqrt(sisaKm) * 92));
       if (sisaKm < 0.25) target = 0;
       var diff = target - trip.vKmh;
-      if (sisaKm < 0.08 && trip.vKmh < 12) trip.notch = -3;
+      if (sisaKm < 0.08 && trip.vKmh < 14) trip.notch = -3;
       else if (diff > 28) trip.notch = 5;
       else if (diff > 14) trip.notch = 4;
       else if (diff > 5) trip.notch = 2;
@@ -47,26 +46,25 @@
       else trip.notch = -4;
     }
 
-    // 3. Percepatan / perlambatan (m/s²)
+    // 2. Percepatan / perlambatan (m/s²)
     var vMs = trip.vKmh / 3.6;
     var aMs2 = 0;
     var n = trip.notch;
     var regenAktif = false;
 
     if (n > 0) {
-      // Gaya traksi berkurang halus mendekati vMax (kurva daya konstan)
       var rasioV = Math.min(1, trip.vKmh / (armada.vMax * 1.04));
-      var kurva = Math.max(0.45, 1.0 - rasioV * 0.42);
+      var kurva = Math.max(0.46, 1.0 - rasioV * 0.42);
       aMs2 = armada.accel * (n / 5) * kurva;
     } else if (n < 0 && n >= -4) {
       aMs2 = -armada.brakeRegen * (Math.abs(n) / 4);
-      regenAktif = vMs > 4;
+      regenAktif = vMs > 3.5;
     } else if (n === -5) {
-      aMs2 = -armada.brakeRegen * 1.55;
-      trip.nyaman = Math.max(20, trip.nyaman - 4.5 * dtSimDetik);
+      aMs2 = -armada.brakeRegen * 1.6;
+      trip.nyaman = Math.max(15, trip.nyaman - 4.8 * dtSimDetik);
+      trip.jumlahEB = (trip.jumlahEB || 0) + 1;
     }
 
-    // Hambatan aerodinamis realistis Maglev/HSR (∝ v²) + angin (agar tetap tembus 300-620 km/j)
     var aeroDrag = 0.00000095 * trip.vKmh * trip.vKmh * ((cuaca && cuaca.dragMult) || 1.0);
     var gradeRes = trip.rute.medan === 'gunung' ? 0.03 * Math.sin(trip.jarakKm * 0.08) : 0;
     aMs2 -= (aeroDrag + gradeRes);
@@ -77,49 +75,58 @@
     trip.accelMs2 = aMs2;
     trip.regenAktif = regenAktif;
 
-    // 4. Jarak tempuh (km)
+    // 3. Jarak tempuh (km)
     var dKm = (vBaruMs * dtSimDetik) / 1000;
     if (dKm > sisaKm) dKm = sisaKm;
     trip.jarakKm += dKm;
 
-    // 5. Energi listrik (kWh) & regenerasi
+    // 4. Energi listrik (kWh) realistis berbasis kWh/km armada + pemulihan energi kinetik saat pengereman regeneratif
     var dJam = dtSimDetik / 3600;
     var dayaMw = 0;
+    var bebanAuxMw = armada.tipe === 'maglev' ? 0.55 : 0.30; // HVAC, pencahayaan, kontrol, levitasi/kriogenik dasar
+
     if (n > 0) {
-      var dragFactor = 0.55 + Math.pow(trip.vKmh / 350, 2) * 0.52 * ((cuaca && cuaca.dragMult) || 1.0);
-      dayaMw = armada.dayaMw * (n / 5) * dragFactor;
+      var dragF = 0.52 + Math.pow(trip.vKmh / 330, 2) * 0.48 * ((cuaca && cuaca.dragMult) || 1.0);
+      var baseMw = (armada.kwhPerKmBase * (Math.max(80, trip.vKmh) / 1000)) * dragF;
+      dayaMw = Math.min(armada.dayaMw, baseMw * (0.45 + 0.55 * (n / 5)) + bebanAuxMw);
       trip.kwhPakai += dayaMw * 1000 * dJam;
     } else if (regenAktif) {
-      dayaMw = -armada.dayaMw * (Math.abs(n) / 4) * armada.regenEff * Math.min(1, trip.vKmh / 220);
-      trip.kwhRegen += Math.abs(dayaMw) * 1000 * dJam;
+      // Konversi energi kinetik aktual (ΔKE = 0.5 * m * (v0² - v1²)) menjadi listrik kembali ke grid!
+      var massaKg = (armada.masaTon || 380) * 1000;
+      var dKEJoule = Math.max(0, 0.5 * massaKg * (vMs * vMs - vBaruMs * vBaruMs));
+      var regenKwh = (dKEJoule / 3.6e6) * armada.regenEff;
+      trip.kwhRegen += regenKwh;
+      dayaMw = -(regenKwh / Math.max(1e-6, dJam)) / 1000;
+      trip.kwhPakai += bebanAuxMw * 1000 * dJam;
     } else {
-      // Beban levitasi/HVAC/kriogenik konstan kecil
-      dayaMw = armada.tipe === 'maglev' ? 0.65 : 0.35;
-      trip.kwhPakai += dayaMw * 1000 * dJam;
+      dayaMw = bebanAuxMw;
+      trip.kwhPakai += bebanAuxMw * 1000 * dJam;
     }
     trip.dayaMw = dayaMw;
 
-    // 6. Suhu koil magnet / pendingin kriogenik
-    var targetSuhu = 38 + Math.max(0, n) * 9.5 + (trip.vKmh / 620) * 16 + (rawat.magnet < 60 ? 12 : 0);
-    rawat.suhuKoil += (targetSuhu - rawat.suhuKoil) * Math.min(1, dtSimDetik * 0.035);
-    rawat.suhuKoil = Math.max(25, Math.min(108, rawat.suhuKoil));
+    // 5. Suhu koil magnet / pendingin kriogenik (stabil di jelajah normal, panas hanya saat P5 terus-menerus / aus)
+    var targetSuhu = 36 + (Math.max(0, n) / 5) * 26 + (trip.vKmh / 620) * 14 + (rawat.magnet < 60 ? 18 : 0);
+    if (cuaca && cuaca.suhu > 34) targetSuhu += 6;
+    if (cuaca && cuaca.suhu < 5) targetSuhu -= 6;
+    rawat.suhuKoil += (targetSuhu - rawat.suhuKoil) * Math.min(1, dtSimDetik * 0.022);
+    rawat.suhuKoil = Math.max(22, Math.min(104, rawat.suhuKoil));
 
-    // 7. Keausan rel/guideway & koil magnet
-    var stress = trip.vKmh > batasAman + 8 ? 2.4 : 1.0;
-    rawat.rel = Math.max(0, rawat.rel - dKm * 0.0085 * armada.ausRelMult * stress);
-    rawat.magnet = Math.max(0, rawat.magnet - dKm * 0.0115 * armada.ausMagnetMult * stress);
+    // 6. Keausan rel/guideway & koil magnet realistis (servis berkala tiap ~3.000–6.000 km)
+    var stress = trip.vKmh > batasJalur + 8 ? 2.6 : 1.0;
+    rawat.rel = Math.max(0, rawat.rel - dKm * 0.0042 * armada.ausRelMult * stress);
+    rawat.magnet = Math.max(0, rawat.magnet - dKm * 0.0056 * armada.ausMagnetMult * stress);
 
-    // 8. Kenyamanan penumpang (Ekonomi/Bisnis/Eksekutif)
-    if (trip.vKmh > batasAman + 6) {
-      trip.nyaman = Math.max(15, trip.nyaman - 1.8 * dtSimDetik);
+    // 7. Kenyamanan penumpang (cek overspeed terhadap batas jalur/cuaca/terowongan, bukan kurva pengereman normal stasiun)
+    if (trip.vKmh > batasJalur + 8) {
+      trip.nyaman = Math.max(15, trip.nyaman - 1.4 * dtSimDetik);
       trip.overspeedDetik += dtSimDetik;
-    } else if (dv > 0.85 * dtSimDetik && n !== -5) {
-      trip.nyaman = Math.max(25, trip.nyaman - 0.5 * dtSimDetik);
+    } else if (dv > 1.25 * dtSimDetik && n !== -5) {
+      trip.nyaman = Math.max(25, trip.nyaman - 0.3 * dtSimDetik);
     } else {
       trip.nyaman = Math.min(100, trip.nyaman + 0.35 * dtSimDetik);
     }
 
-    // 9. Waktu simulasi maju (menit game)
+    // 8. Waktu simulasi maju
     var dMenit = dtSimDetik / 60;
     trip.waktuTempuhMenit += dMenit;
     S.waktu.menit += dMenit;
@@ -129,13 +136,12 @@
       if (g.MAG_UANG) g.MAG_UANG.bayarCicilanHarian(S);
     }
 
-    // 10. Cek kedatangan di stasiun tujuan
     var sisaBaru = Math.max(0, trip.rute.km - trip.jarakKm);
     var selesai = (sisaBaru <= 0.06 && trip.vKmh <= 18) || (sisaBaru <= 0.005);
     return { selesai: selesai, sisaKm: sisaBaru, dKm: dKm };
   }
 
-  /* Evaluasi selesai perjalanan: pendapatan tiket, listrik lokal, bonus OTP, dan update reputasi */
+  /* Evaluasi selesai perjalanan sesuai tahap karier (Masinis = gaji realistis; Operator/Perusahaan = P&L tiket nyata) */
   function selesaikanPerjalanan(S) {
     var trip = S.trip;
     var armada = g.MAG_ARMADA.cari(S.armadaAktif);
@@ -144,34 +150,43 @@
     var telatMenit = Math.max(0, selisihMenit - 2);
 
     var kwhBersih = Math.max(1, trip.kwhPakai - trip.kwhRegen);
+    var persenRegen = trip.kwhPakai > 0 ? Math.round((trip.kwhRegen / trip.kwhPakai) * 100) : 0;
     var tarifListrik = g.KK_LN ? g.KK_LN.tarifListrikKwhRp(trip.rute.ke.neg) : 1445;
+
     var biayaListrikRp = Math.round(kwhBersih * tarifListrik);
-    var biayaRawatRp = Math.round(trip.rute.km * armada.rawatPerKmRp * 0.45);
+    var biayaRawatRp = Math.round(trip.rute.km * armada.rawatPerKmRp);
+    var biayaTrackRp = Math.round(trip.rute.km * (trip.rute.lintasLaut ? 65000 : 28000) + (trip.rute.lintasNegara ? 8500000 : 0));
+    var biayaKruRp = Math.round(1800000 + trip.rute.km * 7500);
+    var sewaArmadaRp = (S.karier.tahap === 1 && S.armadaMilik.indexOf(armada.id) < 0)
+      ? Math.round(armada.sewaHarianRp * Math.max(0.2, trip.rute.menitJadwal / 360)) : 0;
 
     var bonusOtpRp = 0;
     var dendaTelatRp = 0;
-    if (tepatWaktu) {
-      bonusOtpRp = Math.round(trip.penumpang.pendapatanTiketRp * 0.08);
-    } else if (telatMenit > 0) {
-      dendaTelatRp = Math.min(Math.round(trip.penumpang.pendapatanTiketRp * 0.3), telatMenit * 650000);
-    }
-
-    // Jika masih tahap Masinis (karyawan), dapat gaji + komisi + bonus OTP, biaya listrik ditanggung perusahaan sebagian
     var penghasilanBersih = 0;
-    if (S.karier.tahap === 0) {
-      var gajiTrip = Math.round(trip.rute.km * 12500 + trip.penumpang.total * 2400);
-      var bonusHemat = trip.kwhRegen > trip.kwhPakai * 0.12 ? Math.round(gajiTrip * 0.18) : 0;
-      penghasilanBersih = gajiTrip + Math.round(bonusOtpRp * 0.25) + bonusHemat - Math.round(dendaTelatRp * 0.15);
-      biayaListrikRp = Math.round(biayaListrikRp * 0.1);
-      biayaRawatRp = Math.round(biayaRawatRp * 0.08);
+    var modeKaryawan = S.karier.tahap === 0;
+
+    if (modeKaryawan) {
+      // Gaji realistis masinis kereta cepat per trip (±Rp900rb–Rp3,5jt)
+      var gajiPokok = Math.round(350000 + trip.rute.km * 4000);
+      var bonusHemat = persenRegen >= 12 ? Math.round(gajiPokok * 0.12) : 0;
+      bonusOtpRp = (tepatWaktu ? Math.round(gajiPokok * 0.22) : 0) + bonusHemat;
+      dendaTelatRp = telatMenit > 0 ? Math.min(Math.round(gajiPokok * 0.25), telatMenit * 25000) : 0;
+      penghasilanBersih = gajiPokok + bonusOtpRp - dendaTelatRp;
     } else {
-      penghasilanBersih = trip.penumpang.pendapatanTiketRp + bonusOtpRp - biayaListrikRp - biayaRawatRp - dendaTelatRp;
+      bonusOtpRp = tepatWaktu ? Math.round(trip.penumpang.pendapatanTiketRp * 0.05) : 0;
+      dendaTelatRp = telatMenit > 0 ? Math.min(Math.round(trip.penumpang.pendapatanTiketRp * 0.25), telatMenit * 450000) : 0;
+      penghasilanBersih = trip.penumpang.pendapatanTiketRp + bonusOtpRp - biayaListrikRp - biayaRawatRp - biayaTrackRp - biayaKruRp - sewaArmadaRp - dendaTelatRp;
     }
 
     S.uang.bankRp = Math.round((S.uang.bankRp || 0) + penghasilanBersih);
-    g.MAG_UANG.catatRiwayat(S, 'Perjalanan ' + trip.rute.dari.kota + ' → ' + trip.rute.ke.kota, penghasilanBersih);
+    g.MAG_UANG.catatRiwayat(S, (modeKaryawan ? 'Gaji Trip ' : 'Operasional ') + trip.rute.dari.kota + ' → ' + trip.rute.ke.kota, penghasilanBersih);
 
-    // Update statistik & OTP
+    // Kepuasan masing-masing kelas penumpang (Eksekutif paling sensitif!)
+    var nBase = trip.nyaman - (telatMenit * 2.2) - ((trip.jumlahEB || 0) * 6);
+    var puasEko = Math.max(20, Math.min(100, Math.round(nBase + 8)));
+    var puasBis = Math.max(15, Math.min(100, Math.round(nBase)));
+    var puasEks = Math.max(10, Math.min(100, Math.round(nBase - 6)));
+
     S.statistik.tripTotal += 1;
     if (tepatWaktu) S.statistik.tripTepat += 1;
     S.statistik.otpRata = Math.round((S.statistik.tripTepat / S.statistik.tripTotal) * 100);
@@ -179,14 +194,14 @@
     S.statistik.totalPenumpang += trip.penumpang.total;
     S.statistik.totalKwh += Math.round(kwhBersih);
     S.statistik.totalKwhRegen += Math.round(trip.kwhRegen);
-    var deltaRep = (tepatWaktu ? 2.5 : -Math.min(6, telatMenit * 0.4)) + (trip.nyaman >= 80 ? 1.5 : -2.0);
+    var deltaRep = (tepatWaktu ? 2.2 : -Math.min(6, telatMenit * 0.5)) + (puasEks >= 75 ? 1.4 : -1.8);
     S.statistik.reputasi = Math.max(20, Math.min(100, Math.round((S.statistik.reputasi + deltaRep) * 10) / 10));
 
-    // Pindahkan stasiun aktif ke tujuan
     S.posisi = trip.rute.ke;
     if (S.negaraDikunjungi.indexOf(trip.rute.ke.neg) === -1) S.negaraDikunjungi.push(trip.rute.ke.neg);
 
     var hasil = {
+      modeKaryawan: modeKaryawan,
       dari: trip.rute.dari.kota,
       ke: trip.rute.ke.kota,
       negKe: trip.rute.ke.neg,
@@ -199,12 +214,17 @@
       kwhPakai: Math.round(trip.kwhPakai),
       kwhRegen: Math.round(trip.kwhRegen),
       kwhBersih: Math.round(kwhBersih),
+      persenRegen: persenRegen,
       biayaListrikRp: biayaListrikRp,
       biayaRawatRp: biayaRawatRp,
+      biayaTrackRp: biayaTrackRp,
+      biayaKruRp: biayaKruRp,
+      sewaArmadaRp: sewaArmadaRp,
       bonusOtpRp: bonusOtpRp,
       dendaTelatRp: dendaTelatRp,
       penghasilanBersih: penghasilanBersih,
-      nyaman: Math.round(trip.nyaman)
+      nyaman: Math.round(trip.nyaman),
+      puasEko: puasEko, puasBis: puasBis, puasEks: puasEks
     };
     S.trip = null;
     if (g.MAG_KARIER) g.MAG_KARIER.cekPromosi(S);
