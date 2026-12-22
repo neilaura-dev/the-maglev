@@ -47,6 +47,7 @@
       armadaMilik: ['hsr_e250'],
       rawat: { rel: 98, magnet: 98, suhuKoil: 36 },
       tarifMult: 1.0,
+      lastActiveTs: Date.now(),
       karier: { tahap: 0, ruteAI: [] },
       statistik: {
         tripTotal: 0, tripTepat: 0, otpRata: 100, reputasi: 82,
@@ -171,12 +172,13 @@
     $('sp-nyaman').textContent = (S.trip ? Math.round(S.trip.nyaman) : 100) + '%';
     $('sp-seri').textContent = armada.kode;
 
-    // Highlight notch buttons
+    // Highlight kontrol gas/rem bahasa Indonesia yang jelas
     var notchAktif = S.trip ? S.trip.notch : 0;
+    var mappedBtn = notchAktif === -5 ? -5 : notchAktif <= -3 ? -4 : notchAktif < 0 ? -2 : notchAktif === 0 ? 0 : notchAktif <= 3 ? 3 : 5;
     document.querySelectorAll('.notch-btn').forEach(function (btn) {
       var val = parseInt(btn.dataset.notch, 10);
       btn.classList.remove('aktif', 'rem', 'eb', 'netral', 'daya');
-      if (val === notchAktif) {
+      if (val === mappedBtn) {
         btn.classList.add('aktif');
         if (val === -5) btn.classList.add('eb');
         else if (val < 0) btn.classList.add('rem');
@@ -184,6 +186,19 @@
         else btn.classList.add('daya');
       }
     });
+
+    var skEl = $('status-kendali');
+    if (skEl) {
+      if (!S.trip || !S.trip.aktif) {
+        skEl.textContent = '📍 Di ' + S.posisi.nama + ' (' + (S.posisi.koridorNama || S.posisi.namaNeg) + ') · Tekan "🚄 Pilih Tujuan" untuk berangkat!';
+      } else if (S.trip.ato) {
+        var aksiAto = notchAktif < 0 ? 'Mengerem halus & isi ulang listrik' : notchAktif === 0 ? 'Meluncur menjaga kecepatan' : 'Melaju otomatis';
+        skEl.textContent = '🤖 Otomatis AKTIF · ' + aksiAto + ' ke ' + S.trip.rute.ke.kota + ' (klik tombol gas/rem untuk manual)';
+      } else {
+        var aksiMan = notchAktif === -5 ? '🛑 Rem darurat!' : notchAktif < 0 ? '◀ Mengerem & isi ulang listrik (Regen)' : notchAktif === 0 ? '⏸ Meluncur bebas' : notchAktif >= 4 ? '▶▶ Gas penuh!' : '▶ Melaju sedang';
+        skEl.textContent = 'Manual · ' + aksiMan;
+      }
+    }
 
     $('btn-ato').classList.toggle('aktif', !!(S.trip && S.trip.ato));
     $('btn-berangkat').hidden = !!(S.trip && S.trip.aktif);
@@ -253,7 +268,8 @@
     }
 
     var now = Date.now();
-    if (now - LAST_SAVE_TS > 15000) {
+    S.lastActiveTs = now;
+    if (now - LAST_SAVE_TS > 2500) {
       LAST_SAVE_TS = now;
       try { g.MAG_SIMPAN.simpan(1, S); } catch (e) {}
     }
@@ -361,32 +377,49 @@
     });
   }
 
-  /* ====== MODAL RUTE (223 NEGARA) ====== */
-  function modalRute() {
+  /* ====== MODAL RUTE (JARINGAN REL DARAT NYATA + PINDAH HUB DUNIA) ====== */
+  function modalRute(tabAwal) {
+    var tabAktif = (tabAwal === 'hub') ? 'hub' : 'rel';
     var armada = g.MAG_ARMADA.cari(S.armadaAktif);
-    var rek = g.MAG_RUTE.rekomendasiRute(S.posisi.id, armada, 12);
+    var korNama = S.posisi.koridorNama || S.posisi.namaNeg;
+    var rek = g.MAG_RUTE.rekomendasiRute(S.posisi.id, armada, 14);
     var dapatUbahTarif = S.karier.tahap >= 1;
 
     var html =
-      '<div class="kartu">' +
-        '<div class="baris-kv"><span>Stasiun Asal</span><b>' + S.posisi.bendera + ' ' + S.posisi.nama + ' (' + S.posisi.namaNeg + ')</b></div>' +
-        '<div class="baris-kv"><span>Faktor Harga Tiket (EKO / BIS / EKS)</span><b>' + Math.round(S.tarifMult * 100) + '% ' + (dapatUbahTarif ? '' : '<span class="badge kuning">Buka di Operator Rute</span>') + '</b></div>' +
-        (dapatUbahTarif ? '<input type="range" id="in-tarif-mult" min="0.7" max="1.6" step="0.05" value="' + S.tarifMult + '">' : '') +
+      '<div class="tabs">' +
+        '<button class="tab-btn ' + (tabAktif === 'rel' ? 'aktif' : '') + '" id="tb-rel">🚄 Rute Rel Darat (' + korNama + ')</button>' +
+        '<button class="tab-btn ' + (tabAktif === 'hub' ? 'aktif' : '') + '" id="tb-hub">✈️ Pindah Pulau / Hub Dunia</button>' +
       '</div>' +
-      '<div class="search-bar"><input id="in-cari-st" class="inp" placeholder="Cari kota / provinsi / 223 negara (mis. Tokyo, Berlin, Surabaya, Dubai)..."></div>' +
-      '<div id="hasil-rute" style="display:flex;flex-direction:column;gap:7px"></div>';
+      '<div id="pane-rel"' + (tabAktif === 'rel' ? '' : ' hidden') + ' style="display:flex;flex-direction:column;gap:9px">' +
+        '<div class="kartu">' +
+          '<div class="baris-kv"><span>Stasiun Saat Ini</span><b>' + S.posisi.bendera + ' ' + S.posisi.nama + '</b></div>' +
+          '<div class="baris-kv"><span>Jaringan Rel Tersambung</span><b style="color:var(--cyan)">' + korNama + '</b></div>' +
+          '<div class="baris-kv"><span>Harga Tiket (EKO/BIS/EKS)</span><b>' + Math.round(S.tarifMult * 100) + '% ' + (dapatUbahTarif ? '' : '<span class="badge kuning">Buka di Operator Rute</span>') + '</b></div>' +
+          (dapatUbahTarif ? '<input type="range" id="in-tarif-mult" min="0.7" max="1.6" step="0.05" value="' + S.tarifMult + '">' : '') +
+        '</div>' +
+        '<div class="search-bar"><input id="in-cari-st" class="inp" placeholder="Cari stasiun tersambung di ' + korNama + '..."></div>' +
+        '<div id="hasil-rute" style="display:flex;flex-direction:column;gap:7px"></div>' +
+      '</div>' +
+      '<div id="pane-hub"' + (tabAktif === 'hub' ? '' : ' hidden') + ' style="display:flex;flex-direction:column;gap:9px">' +
+        '<div class="kartu pilih"><p>Kereta cepat <b>tidak bisa melintasi laut lepas</b>. Untuk pindah ke pulau/benua lain (mis. Kalimantan/Borneo, Singapura/Eurasia, Jepang, Eropa), gunakan pindah hub dengan pesawat/feri di bawah ini.</p></div>' +
+        '<div id="hasil-hub" style="display:flex;flex-direction:column;gap:7px"></div>' +
+      '</div>';
 
-    bukaModal('🗺️ Pilih Rute & Jadwal Keberangkatan', html, function (root) {
+    bukaModal('🗺️ Rute & Jaringan Kereta Cepat', html, function (root) {
       var listEl = root.querySelector('#hasil-rute');
+      var hubEl = root.querySelector('#hasil-hub');
       var trInp = root.querySelector('#in-tarif-mult');
       if (trInp) trInp.oninput = function () { S.tarifMult = parseFloat(trInp.value); };
 
+      root.querySelector('#tb-rel').onclick = function () { modalRute('rel'); };
+      root.querySelector('#tb-hub').onclick = function () { modalRute('hub'); };
+
       function renderItems(rutes) {
-        if (!rutes.length) { listEl.innerHTML = '<p style="color:var(--muted)">Tidak ditemukan stasiun yang cocok.</p>'; return; }
+        if (!rutes.length) { listEl.innerHTML = '<p style="color:var(--muted)">Tidak ada stasiun darat tersambung yang cocok.</p>'; return; }
         listEl.innerHTML = rutes.map(function (r) {
           var est = g.MAG_UANG.generatePenumpang(S, r, armada, S.tarifMult);
           var badgeNeg = r.lintasNegara ? '<span class="badge kuning">🛂 Lintas Negara</span>' : '<span class="badge hijau">Domestik</span>';
-          var badgeLaut = r.lintasLaut ? ' <span class="badge">🚇 ' + (r.namaTerowongan || 'Bawah Laut') + '</span>' : '';
+          var badgeLaut = r.lintasLaut ? ' <span class="badge">🚇 ' + (r.namaTerowongan || 'Terowongan') + '</span>' : '';
           return '<div class="rute-item">' +
             '<div class="rute-item-info">' +
               '<b>' + r.ke.bendera + ' ' + r.ke.nama + ' ' + badgeNeg + badgeLaut + '</b>' +
@@ -404,11 +437,48 @@
       root.querySelector('#in-cari-st').oninput = function (e) {
         var q = e.target.value.trim();
         if (!q) { renderItems(rek); return; }
-        var hasil = g.MAG_RUTE.cariFilter(q, 'all', 18)
+        var hasil = g.MAG_RUTE.cariFilter(q, 'all', 20, S.posisi.id)
           .filter(function (s) { return s.id !== S.posisi.id; })
-          .map(function (s) { return g.MAG_RUTE.buatRute(S.posisi.id, s, armada); });
+          .map(function (s) { return g.MAG_RUTE.buatRute(S.posisi.id, s, armada); })
+          .filter(Boolean);
         renderItems(hasil);
       };
+
+      // Render daftar hub pulau/benua lain untuk pindah via pesawat/feri
+      var semuaHub = g.MAG_RUTE.stasiunPopuler();
+      var hubLain = [];
+      var seenKor = {};
+      semuaHub.forEach(function (s) {
+        if (s.koridor === S.posisi.koridor) return;
+        if (seenKor[s.koridor] && hubLain.length >= 16) return;
+        seenKor[s.koridor] = 1;
+        hubLain.push(s);
+      });
+      hubEl.innerHTML = hubLain.map(function (s) {
+        var km = Math.round(g.MAG_RUTE.haversineKm(S.posisi.lat, S.posisi.lon, s.lat, s.lon));
+        var biaya = Math.max(750000, Math.round(km * 1200));
+        return '<div class="rute-item">' +
+          '<div class="rute-item-info">' +
+            '<b>' + s.bendera + ' ' + s.nama + ' — ' + s.namaNeg + '</b>' +
+            '<small>Jaringan: ' + s.koridorNama + ' · Jarak udara ' + km.toLocaleString('id-ID') + ' km · Biaya pindah hub: ' + g.MAG_UANG.formatRp(biaya) + '</small>' +
+          '</div>' +
+          '<button class="btn-aksi kuning" data-hub="' + s.id + '" data-biaya="' + biaya + '"' + (S.trip ? ' disabled' : '') + '>✈️ Pindah</button>' +
+        '</div>';
+      }).join('');
+      hubEl.querySelectorAll('[data-hub]').forEach(function (b) {
+        b.onclick = function () {
+          var biaya = parseInt(b.dataset.biaya, 10) || 0;
+          if (S.uang.bankRp < biaya) return showToast('Saldo bank kurang untuk pindah hub (' + g.MAG_UANG.formatRp(biaya) + ').');
+          var target = g.MAG_RUTE.cariStasiun(b.dataset.hub);
+          S.uang.bankRp -= biaya;
+          S.posisi = target;
+          if (S.negaraDikunjungi.indexOf(target.neg) === -1) S.negaraDikunjungi.push(target.neg);
+          g.MAG_UANG.catatRiwayat(S, 'Pindah Hub (Pesawat/Feri) ke ' + target.kota, -biaya);
+          g.MAG_SIMPAN.simpan(1, S);
+          showToast('✈️ Tiba di hub ' + target.nama + ' (' + target.koridorNama + ')!');
+          modalRute('rel');
+        };
+      });
     });
   }
 
@@ -760,12 +830,24 @@
       else if (e.key === '2') S.waktu.skala = 2;
     });
 
-    // Anti-mati saat tab di-background / HP tidak disentuh: re-acquire Wake Lock & catch-up simulasi
+    // Anti-mati saat tab di-background / HP tidak disentuh: re-acquire Wake Lock pada gesture & catch-up simulasi
+    function simpanSekarang() {
+      if (!S) return;
+      S.lastActiveTs = Date.now();
+      try { g.MAG_SIMPAN.simpan(1, S); } catch (e) {}
+    }
+    ['pointerdown', 'touchstart', 'click'].forEach(function (ev) {
+      document.addEventListener(ev, function () { if (S && !WAKE_LOCK) mintaWakeLock(); }, { passive: true });
+    });
+    g.addEventListener('pagehide', simpanSekarang);
+    g.addEventListener('beforeunload', simpanSekarang);
     document.addEventListener('visibilitychange', function () {
-      if (document.visibilityState === 'visible') {
+      if (document.visibilityState === 'hidden') {
+        simpanSekarang();
+      } else if (document.visibilityState === 'visible') {
         mintaWakeLock();
         var now = Date.now();
-        var gap = Math.max(0, Math.min(600, (now - LAST_NOW) / 1000));
+        var gap = Math.max(0, Math.min(3600, (now - LAST_NOW) / 1000));
         LAST_NOW = now;
         if (S && gap > 0.2) stepSim(gap);
       }
@@ -774,11 +856,11 @@
       if (!S) return;
       var now = Date.now();
       var gap = (now - LAST_NOW) / 1000;
-      if (gap >= 0.45) {
+      if (gap >= 0.25) {
         LAST_NOW = now;
-        try { stepSim(Math.min(600, gap)); } catch (e) {}
+        try { stepSim(Math.min(3600, gap)); } catch (e) {}
       }
-    }, 500);
+    }, 250);
 
     $('btn-tetap-portrait').onclick = function () { $('putar-hp').classList.remove('tampil'); };
   }
@@ -788,13 +870,37 @@
     bindEvents();
     var totalNeg = g.KK_LN ? g.KK_LN.KODE_LN.length : 0;
     var totalSt = g.MAG_RUTE ? g.MAG_RUTE.semuaStasiun().length : 0;
-    $('info-data').textContent = 'Peta dunia siap: ' + totalNeg + ' negara · ' + totalSt.toLocaleString('id-ID') + ' hub stasiun · ' + (g.KK_LN ? g.KK_LN.POS.length : 0) + ' pos lintas batas';
+    $('info-data').textContent = 'Peta dunia siap: ' + totalNeg + ' negara · ' + totalSt.toLocaleString('id-ID') + ' hub stasiun · Jaringan rel darat nyata';
+
+    // AUTO-RESUME saat halaman di-refresh + catch-up waktu saat tertutup!
     var sl = g.MAG_SIMPAN.slotTerakhir();
-    if (sl) $('b-lanjut').hidden = false;
+    if (sl) {
+      var loaded = g.MAG_SIMPAN.muat(sl);
+      if (loaded && loaded.posisi && loaded.uang) {
+        // Pastikan posisi tersimpan punya info koridor terbaru (kompatibel save v1/v2)
+        var freshSt = g.MAG_RUTE.cariStasiun(loaded.posisi.id);
+        if (freshSt) loaded.posisi = freshSt;
+        S = loaded;
+        LAST_NOW = Date.now();
+        var offlineSec = S.lastActiveTs ? Math.max(0, Math.min(3600, (Date.now() - S.lastActiveTs) / 1000)) : 0;
+        masukGame();
+        if (S.trip && S.trip.aktif && offlineSec > 0.5) {
+          stepSim(offlineSec);
+          if (S.trip && S.trip.aktif) {
+            showToast('▶ Melanjutkan perjalanan (' + Math.round(S.trip.jarakKm) + '/' + S.trip.rute.km + ' km)');
+          }
+        } else {
+          showToast('▶ Melanjutkan karier di ' + S.posisi.nama);
+        }
+        $('b-lanjut').hidden = false;
+      }
+    }
 
     if (innerHeight > innerWidth && innerWidth <= 900) $('putar-hp').classList.add('tampil');
     if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
-      navigator.serviceWorker.register('sw.js').catch(function () {});
+      navigator.serviceWorker.register('sw.js').then(function (reg) {
+        try { reg.update(); } catch (e) {}
+      }).catch(function () {});
     }
     requestAnimationFrame(loop);
   }

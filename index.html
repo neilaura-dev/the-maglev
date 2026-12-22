@@ -85,23 +85,19 @@
     </div>
 
     <div class="kontrol-kartu">
-      <div class="notch-baris" role="group" aria-label="Tuas traksi dan rem">
-        <button class="notch-btn" data-notch="-5" type="button" title="Rem Darurat (Space)">EB</button>
-        <button class="notch-btn" data-notch="-4" type="button">B4</button>
-        <button class="notch-btn" data-notch="-3" type="button">B3</button>
-        <button class="notch-btn" data-notch="-2" type="button">B2</button>
-        <button class="notch-btn" data-notch="-1" type="button">B1</button>
-        <button class="notch-btn aktif netral" data-notch="0" type="button">N</button>
-        <button class="notch-btn" data-notch="1" type="button">P1</button>
-        <button class="notch-btn" data-notch="2" type="button">P2</button>
-        <button class="notch-btn" data-notch="3" type="button">P3</button>
-        <button class="notch-btn" data-notch="4" type="button">P4</button>
-        <button class="notch-btn" data-notch="5" type="button">P5</button>
+      <div id="status-kendali" class="status-kendali">📍 Siap di stasiun — tekan "Pilih Tujuan" untuk berangkat</div>
+      <div class="notch-baris" role="group" aria-label="Kontrol gas dan rem kereta">
+        <button class="notch-btn" data-notch="-5" type="button">🛑 Darurat</button>
+        <button class="notch-btn" data-notch="-4" type="button">◀ Rem Kuat</button>
+        <button class="notch-btn" data-notch="-2" type="button">◀ Rem</button>
+        <button class="notch-btn aktif netral" data-notch="0" type="button">⏸ Meluncur</button>
+        <button class="notch-btn" data-notch="3" type="button">▶ Gas</button>
+        <button class="notch-btn" data-notch="5" type="button">▶▶ Gas Pol</button>
       </div>
       <div class="aksi-baris">
-        <button id="btn-berangkat" class="pill-btn utama" type="button">🚄 Pilih Rute & Berangkat</button>
+        <button id="btn-berangkat" class="pill-btn utama" type="button">🚄 Pilih Tujuan</button>
         <button id="btn-batal" class="pill-btn bahaya" type="button" hidden>⏹ Stop</button>
-        <button id="btn-ato" class="pill-btn" type="button">🤖 ATO</button>
+        <button id="btn-ato" class="pill-btn" type="button">🤖 Otomatis</button>
         <button id="btn-klakson" class="pill-btn" type="button">📯 Klakson</button>
         <button class="pill-btn spd-btn aktif" data-spd="1" type="button">1×</button>
         <button class="pill-btn spd-btn" data-spd="2" type="button">2×</button>

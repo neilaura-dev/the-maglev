@@ -1,5 +1,5 @@
-/* sw.js — Service Worker PWA untuk The Maglev (kompatibel subpath GitHub Pages) */
-var CACHE = 'the-maglev-v2';
+/* sw.js — Service Worker Network-First untuk The Maglev (selalu ambil versi terbaru saat online) */
+var CACHE = 'the-maglev-v3';
 var CORE = [
   './',
   './index.html',
@@ -28,16 +28,16 @@ self.addEventListener('fetch', function (e) {
   if (e.request.method !== 'GET') return;
   var url = new URL(e.request.url);
   if (url.origin !== location.origin) return;
+  // Network-first supaya refresh selalu langsung mendapat pembaruan terbaru
   e.respondWith(
-    caches.match(e.request).then(function (cached) {
-      var net = fetch(e.request).then(function (resp) {
-        if (resp && resp.status === 200 && resp.type === 'basic') {
-          var clone = resp.clone();
-          caches.open(CACHE).then(function (c) { c.put(e.request, clone); });
-        }
-        return resp;
-      }).catch(function () { return cached; });
-      return cached || net;
+    fetch(e.request).then(function (resp) {
+      if (resp && resp.status === 200 && resp.type === 'basic') {
+        var clone = resp.clone();
+        caches.open(CACHE).then(function (c) { c.put(e.request, clone); });
+      }
+      return resp;
+    }).catch(function () {
+      return caches.match(e.request);
     })
   );
 });
