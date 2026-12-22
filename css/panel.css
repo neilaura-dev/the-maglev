@@ -1,0 +1,106 @@
+/* panel.css — Modal, tabel, kartu armada, bank dunia, rute & karier The Maglev */
+#modal-wrap {
+  position: fixed; inset: 0; z-index: 60;
+  background: rgba(3, 10, 20, 0.72); backdrop-filter: blur(6px);
+  display: flex; align-items: center; justify-content: center;
+  padding: max(12px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+}
+
+.modal-box {
+  width: min(860px, 100%); max-height: 88vh;
+  background: #0a1b30; border: 1px solid rgba(56, 189, 248, 0.42);
+  border-radius: 18px; display: flex; flex-direction: column; overflow: hidden;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+}
+
+.modal-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 12px 16px; border-bottom: 1px solid var(--line);
+  background: rgba(15, 23, 42, 0.75);
+}
+.modal-head h3 { margin: 0; font-family: var(--font-display); font-size: 16px; font-weight: 700; }
+.modal-close {
+  width: 32px; height: 32px; border-radius: 9px; border: 1px solid var(--line);
+  background: rgba(15, 23, 42, 0.85); color: var(--text); font-size: 18px; cursor: pointer;
+}
+
+.modal-body {
+  padding: 14px 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px;
+  font-size: 12.5px;
+}
+
+.tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.tab-btn {
+  border: 1px solid var(--line); background: rgba(15, 23, 42, 0.75); color: var(--muted);
+  border-radius: 99px; padding: 6px 12px; font-size: 11.5px; font-weight: 700; cursor: pointer;
+}
+.tab-btn.aktif {
+  background: rgba(34, 211, 238, 0.2); border-color: var(--cyan); color: #ecfeff;
+}
+
+.grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.grid-auto { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+
+.kartu {
+  background: rgba(15, 23, 42, 0.72); border: 1px solid var(--line);
+  border-radius: 13px; padding: 11px 12px; display: flex; flex-direction: column; gap: 6px;
+}
+.kartu.pilih { border-color: var(--cyan); background: rgba(14, 116, 144, 0.22); }
+.kartu h4 { margin: 0; font-size: 13px; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.kartu p { margin: 0; font-size: 11px; color: var(--muted); line-height: 1.4; }
+.stat-angka { font-family: var(--font-mono); font-size: 16px; font-weight: 800; color: #f0f9ff; }
+.stat-label { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; }
+
+.badge {
+  display: inline-block; font-size: 10px; font-weight: 800; border-radius: 99px;
+  padding: 2px 8px; border: 1px solid var(--line); color: var(--cyan);
+  background: rgba(34, 211, 238, 0.12); white-space: nowrap;
+}
+.badge.hijau { color: var(--emerald); border-color: rgba(52, 211, 153, 0.4); background: rgba(16, 185, 129, 0.12); }
+.badge.kuning { color: var(--amber); border-color: rgba(251, 191, 36, 0.4); background: rgba(245, 158, 11, 0.12); }
+.badge.merah { color: var(--rose); border-color: rgba(251, 113, 133, 0.4); background: rgba(244, 63, 94, 0.12); }
+.badge.ungu { color: var(--violet); border-color: rgba(167, 139, 250, 0.4); background: rgba(139, 92, 246, 0.12); }
+
+.form-row { display: flex; flex-direction: column; gap: 4px; }
+.form-row label { font-size: 11px; font-weight: 700; color: var(--muted); }
+.inp, select.inp {
+  width: 100%; border: 1px solid var(--line); border-radius: 10px;
+  background: #071525; color: var(--text); padding: 8px 10px; font: inherit; font-size: 12.5px;
+}
+.inp:focus { outline: none; border-color: var(--cyan); }
+
+.bar-meter { height: 8px; border-radius: 99px; background: rgba(148, 163, 184, 0.2); overflow: hidden; }
+.bar-meter > span { display: block; height: 100%; border-radius: 99px; background: var(--emerald); }
+.bar-meter.warn > span { background: var(--amber); }
+.bar-meter.bad > span { background: var(--rose); }
+
+.baris-kv { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 11.5px; }
+.baris-kv span:first-child { color: var(--muted); }
+.baris-kv b { font-family: var(--font-mono); }
+
+.btn-aksi {
+  border: 1px solid var(--line-strong); border-radius: 10px; padding: 7px 12px;
+  background: linear-gradient(135deg, #0284c7, #2563eb); color: #fff;
+  font: inherit; font-size: 11.5px; font-weight: 800; cursor: pointer;
+}
+.btn-aksi.hijau { background: linear-gradient(135deg, #059669, #047857); border-color: #34d399; }
+.btn-aksi.kuning { background: linear-gradient(135deg, #d97706, #b45309); border-color: #fbbf24; }
+.btn-aksi.netral { background: rgba(15, 23, 42, 0.9); border-color: var(--line); color: var(--text); }
+.btn-aksi.merah { background: linear-gradient(135deg, #e11d48, #be123c); border-color: #fb7185; }
+.btn-aksi:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.search-bar { display: flex; gap: 8px; align-items: center; }
+
+.rute-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 9px 11px; border-radius: 12px; border: 1px solid var(--line);
+  background: rgba(15, 23, 42, 0.72);
+}
+.rute-item-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rute-item-info b { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rute-item-info small { font-size: 10.5px; color: var(--muted); }
+
+@media (max-width: 640px) {
+  .grid-2, .grid-3 { grid-template-columns: 1fr; }
+}

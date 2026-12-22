@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>The Maglev — Simulasi Kereta Cepat</title>
+<meta name="description" content="Simulasi kereta cepat & maglev realistis lintas 223 negara dengan ekonomi, Bank Dunia, cuaca dinamis, OTP, dan mode karier.">
+<meta name="theme-color" content="#071322">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="img/ikon-192.png">
+<link rel="apple-touch-icon" href="img/ikon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Space+Grotesk:wght@700&display=swap">
+<link rel="stylesheet" href="css/maglev.css?v=1">
+<link rel="stylesheet" href="css/panel.css?v=1">
+</head>
+<body>
+<div id="app">
+  <canvas id="adegan" aria-label="Adegan simulasi kereta cepat The Maglev"></canvas>
+
+  <!-- HUD Atas -->
+  <header id="hud-atas" hidden>
+    <div class="hud-kartu hud-lokasi">
+      <span id="h-flag" class="bendera">🇮🇩</span>
+      <div class="hud-lokasi-teks">
+        <b id="h-lokasi">Stasiun Jakarta Pusat</b>
+        <small id="h-sub">Pop. — · Siap berangkat</small>
+      </div>
+    </div>
+
+    <div class="hud-kartu hud-tengah">
+      <div class="hud-jam">
+        <span id="h-jam">07:00</span>
+        <span id="h-tz" class="tz-pill">WIB</span>
+      </div>
+      <div id="h-cuaca" class="hud-cuaca">Sen, 5 Jan 2026 · ☀️ 29°C</div>
+    </div>
+
+    <button id="hud-uang-btn" class="hud-kartu hud-uang-btn" type="button" aria-label="Buka Bank Dunia & Keuangan">
+      <div class="uang-blok"><small>Rekening</small><b id="h-saldo">Rp500,0jt</b></div>
+      <div class="uang-blok otp"><small>OTP</small><b id="h-otp">100%</b></div>
+      <div class="uang-blok karier"><small>Karier</small><b id="h-karier">🧑‍✈️ Masinis</b></div>
+    </button>
+  </header>
+
+  <!-- Strip Progres Rute -->
+  <div id="rute-strip" hidden>
+    <div class="rute-baris"><b id="rs-judul">Jakarta → Bandung</b><span id="rs-km">0 / 142 km</span></div>
+    <div class="prog-track">
+      <div id="rs-fill" class="prog-fill"></div>
+      <div id="rs-border" class="prog-border-mark" hidden></div>
+    </div>
+    <div class="rute-meta">
+      <span id="rs-eta" class="ok">Jadwal: 0/28 mnt</span>
+      <span id="rs-kwh">⚡ 0 kWh</span>
+    </div>
+  </div>
+
+  <!-- Chip Kondisi Teknis Kanan -->
+  <div id="status-kanan" hidden>
+    <div id="st-rel" class="chip-stat"><span class="dot"></span>REL <span id="st-rel-v">98%</span></div>
+    <div id="st-mag" class="chip-stat"><span class="dot"></span>MAG <span id="st-mag-v">98%</span></div>
+    <div id="st-suhu" class="chip-stat"><span class="dot"></span>KOIL <span id="st-suhu-v">38°C</span></div>
+  </div>
+
+  <!-- Notifikasi Perbatasan & Toast -->
+  <div id="border-banner" hidden></div>
+  <div id="toast" hidden></div>
+
+  <!-- Dock Kokpit Bawah -->
+  <footer id="kokpit" hidden>
+    <div class="spedo-kartu">
+      <div class="spedo-atas">
+        <span id="sp-v" class="spedo-nilai">0</span>
+        <span class="spedo-unit">KM/J · <span id="sp-seri">E250</span></span>
+      </div>
+      <div class="spedo-bar"><div id="sp-bar" class="spedo-bar-isi"></div></div>
+      <div class="spedo-grid">
+        <span>Batas: <b id="sp-batas">300 km/j</b></span>
+        <span>Daya: <b id="sp-mw">0.0 MW</b></span>
+        <span>Nyaman: <b id="sp-nyaman">100%</b></span>
+        <span>Mode: <b>HSR/Maglev</b></span>
+      </div>
+    </div>
+
+    <div class="kontrol-kartu">
+      <div class="notch-baris" role="group" aria-label="Tuas traksi dan rem">
+        <button class="notch-btn" data-notch="-5" type="button" title="Rem Darurat (Space)">EB</button>
+        <button class="notch-btn" data-notch="-4" type="button">B4</button>
+        <button class="notch-btn" data-notch="-3" type="button">B3</button>
+        <button class="notch-btn" data-notch="-2" type="button">B2</button>
+        <button class="notch-btn" data-notch="-1" type="button">B1</button>
+        <button class="notch-btn aktif netral" data-notch="0" type="button">N</button>
+        <button class="notch-btn" data-notch="1" type="button">P1</button>
+        <button class="notch-btn" data-notch="2" type="button">P2</button>
+        <button class="notch-btn" data-notch="3" type="button">P3</button>
+        <button class="notch-btn" data-notch="4" type="button">P4</button>
+        <button class="notch-btn" data-notch="5" type="button">P5</button>
+      </div>
+      <div class="aksi-baris">
+        <button id="btn-berangkat" class="pill-btn utama" type="button">🚄 Pilih Rute & Berangkat</button>
+        <button id="btn-batal" class="pill-btn bahaya" type="button" hidden>⏹ Stop</button>
+        <button id="btn-ato" class="pill-btn" type="button">🤖 ATO</button>
+        <button id="btn-klakson" class="pill-btn" type="button">📯 Klakson</button>
+        <button class="pill-btn spd-btn aktif" data-spd="1" type="button">1×</button>
+        <button class="pill-btn spd-btn" data-spd="2" type="button">2×</button>
+        <button class="pill-btn spd-btn" data-spd="4" type="button">4×</button>
+      </div>
+    </div>
+
+    <div class="menu-dock">
+      <button id="nav-rute" class="nav-btn" type="button"><span class="ico">🗺️</span><span>Rute</span></button>
+      <button id="nav-armada" class="nav-btn" type="button"><span class="ico">🚄</span><span>Armada</span></button>
+      <button id="nav-bank" class="nav-btn" type="button"><span class="ico">🏦</span><span>Bank</span></button>
+      <button id="nav-karier" class="nav-btn" type="button"><span class="ico">🏆</span><span>Karier</span></button>
+      <button id="nav-simpan" class="nav-btn" type="button"><span class="ico">💾</span><span>Simpan</span></button>
+      <button id="nav-beranda" class="nav-btn" type="button"><span class="ico">🏠</span><span>Awal</span></button>
+    </div>
+  </footer>
+
+  <!-- Portal Layar Awal -->
+  <section id="layar-awal" class="layar-penuh">
+    <div class="portal-grid">
+      <div>
+        <div class="portal-logo">
+          <img src="img/ikon-192.png" alt="Logo The Maglev">
+          <div>
+            <span class="portal-badge">SIMULASI KERETA CEPAT & MAGLEV GLOBAL</span>
+            <h1 class="portal-judul">The Maglev</h1>
+          </div>
+        </div>
+        <p class="portal-sub">
+          Kemudikan kereta cepat & levitasi magnet 300–620 km/jam melintasi 223 negara. Kelola listrik kWh & rem regeneratif, jaga ketepatan waktu (OTP), perawatan koil magnet, 3 kelas penumpang, hingga bangun perusahaan kereta cepat lintas negara.
+        </p>
+        <div class="portal-fitur">
+          <span>⚡ 300–620 km/jam</span>
+          <span>🌍 223 Negara & 360 Perbatasan</span>
+          <span>🏦 Bank Dunia & Multi-Valas</span>
+          <span>🌦️ Cuaca & Matahari Dinamis</span>
+          <span>🏆 Masinis → Perusahaan</span>
+        </div>
+      </div>
+
+      <div class="portal-aksi">
+        <button id="b-lanjut" class="btn-besar primer" type="button" hidden>▶ Lanjutkan Permainan</button>
+        <button id="b-mulai-baru" class="btn-besar primer" type="button">🚀 Mulai Karier Baru</button>
+        <p id="info-data" class="portal-info">Memuat peta dunia 223 negara...</p>
+        <p class="portal-info" style="font-size:10px;opacity:0.7">PWA Landscape · Bisa dipasang di layar utama HP</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Setup Awal -->
+  <section id="layar-setup" class="layar-penuh" hidden>
+    <div class="setup-card">
+      <div>
+        <h2>Siapkan Karier Masinismu</h2>
+        <p class="sub">Modal awal Rp500.000.000 · Armada perdana AeroRail E250 (300 km/jam)</p>
+      </div>
+      <div class="grid-2">
+        <div class="form-row">
+          <label for="in-setup-nama">Nama Masinis / CEO</label>
+          <input id="in-setup-nama" class="inp" type="text" maxlength="24" placeholder="Mis. Raka / Nadia">
+        </div>
+        <div class="form-row">
+          <label for="in-setup-bank">Rekening Bank Awal</label>
+          <select id="in-setup-bank" class="inp"></select>
+        </div>
+      </div>
+      <div class="form-row">
+        <label for="in-setup-kota">Stasiun Keberangkatan Awal (Indonesia & Dunia)</label>
+        <select id="in-setup-kota" class="inp"></select>
+      </div>
+      <div class="grid-2">
+        <button id="b-setup-kembali" class="btn-aksi netral" type="button">Kembali</button>
+        <button id="b-setup-go" class="btn-aksi hijau" type="button">🚄 Mulai Bertugas!</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Modal Universal -->
+  <div id="modal-wrap" hidden>
+    <div class="modal-box" role="dialog" aria-modal="true">
+      <div class="modal-head">
+        <h3 id="modal-judul">Menu</h3>
+        <button id="b-modal-tutup" class="modal-close" type="button" aria-label="Tutup">×</button>
+      </div>
+      <div id="modal-isi" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Saran Putar Layar HP -->
+  <div id="putar-hp">
+    <div style="font-size:48px">📱↪️</div>
+    <b>Putar HP ke Mode Horizontal</b>
+    <p>Kokpit The Maglev dirancang untuk layar landscape agar tuas traksi, speedometer, dan pemandangan rel terlihat maksimal.</p>
+    <button id="btn-tetap-portrait" class="btn-aksi" type="button">Lanjut Sementara</button>
+  </div>
+</div>
+
+<!-- Data Peta Dunia, Mata Uang, Bank Dunia & Armada -->
+<script src="js/data/nyata_rail.js"></script>
+<script src="js/data/dunia_negara.js"></script>
+<script src="js/data/kalbar.js"></script>
+<script src="js/data/sejarah.js"></script>
+<script src="js/data/kalteng.js"></script>
+<script src="js/data/kaltim.js"></script>
+<script src="js/data/kalsel.js"></script>
+<script src="js/data/kaltara.js"></script>
+<script src="js/data/jakarta.js"></script>
+<script src="js/data/banten.js"></script>
+<script src="js/data/jabar.js"></script>
+<script src="js/data/jateng.js"></script>
+<script src="js/data/diy.js"></script>
+<script src="js/data/jatim.js"></script>
+<script src="js/data/bali.js"></script>
+<script src="js/data/ntb.js"></script>
+<script src="js/data/ntt.js"></script>
+<script src="js/data/sulsel.js"></script>
+<script src="js/data/sulbar.js"></script>
+<script src="js/data/sultra.js"></script>
+<script src="js/data/sulteng.js"></script>
+<script src="js/data/gorontalo.js"></script>
+<script src="js/data/sulut.js"></script>
+<script src="js/data/maluku.js"></script>
+<script src="js/data/malut.js"></script>
+<script src="js/data/papuabaratdaya.js"></script>
+<script src="js/data/papuabarat.js"></script>
+<script src="js/data/papua.js"></script>
+<script src="js/data/papuatengah.js"></script>
+<script src="js/data/papuapegunungan.js"></script>
+<script src="js/data/papuaselatan.js"></script>
+<script src="js/data/singapura.js"></script>
+<script src="js/data/malaysia.js"></script>
+<script src="js/data/brunei.js"></script>
+<script src="js/data/timorleste.js"></script>
+<script src="js/data/thailand.js"></script>
+<script src="js/data/myanmar.js"></script>
+<script src="js/data/laos.js"></script>
+<script src="js/data/kamboja.js"></script>
+<script src="js/data/vietnam.js"></script>
+<script src="js/data/filipina.js"></script>
+<script src="js/data/bangladesh.js"></script>
+<script src="js/data/india.js"></script>
+<script src="js/data/pakistan.js"></script>
+<script src="js/data/iran.js"></script>
+<script src="js/data/irak.js"></script>
+<script src="js/data/kuwait.js"></script>
+<script src="js/data/yordania.js"></script>
+<script src="js/data/arabsaudi.js"></script>
+<script src="js/data/oman.js"></script>
+<script src="js/data/yaman.js"></script>
+<script src="js/data/uea.js"></script>
+<script src="js/data/qatar.js"></script>
+<script src="js/data/bahrain.js"></script>
+<script src="js/data/asia_timur.js"></script>
+<script src="js/data/tiongkok.js"></script>
+<script src="js/data/taiwan.js"></script>
+<script src="js/data/koreaselatan.js"></script>
+<script src="js/data/jepang.js"></script>
+<script src="js/data/tajikistan.js"></script>
+<script src="js/data/turkmenistan.js"></script>
+<script src="js/data/afghanistan.js"></script>
+<script src="js/data/kazakhstan.js"></script>
+<script src="js/data/uzbekistan.js"></script>
+<script src="js/data/kirgizstan.js"></script>
+<script src="js/data/asia_lengkap.js"></script>
+<script src="js/data/azerbaijan.js"></script>
+<script src="js/data/georgia.js"></script>
+<script src="js/data/armenia.js"></script>
+<script src="js/data/mongolia.js"></script>
+<script src="js/data/koreautara.js"></script>
+<script src="js/data/suriah.js"></script>
+<script src="js/data/lebanon.js"></script>
+<script src="js/data/palestina.js"></script>
+<script src="js/data/nepal.js"></script>
+<script src="js/data/srilanka.js"></script>
+<script src="js/data/bhutan.js"></script>
+<script src="js/data/maladewa.js"></script>
+<script src="js/data/turki.js"></script>
+<script src="js/data/siprus.js"></script>
+<script src="js/data/yunani.js"></script>
+<script src="js/data/bulgaria.js"></script>
+<script src="js/data/rumania.js"></script>
+<script src="js/data/serbia.js"></script>
+<script src="js/data/makedonia.js"></script>
+<script src="js/data/albania.js"></script>
+<script src="js/data/montenegro.js"></script>
+<script src="js/data/bosnia.js"></script>
+<script src="js/data/kroasia.js"></script>
+<script src="js/data/slovenia.js"></script>
+<script src="js/data/hungaria.js"></script>
+<script src="js/data/austria.js"></script>
+<script src="js/data/ceko.js"></script>
+<script src="js/data/slovakia.js"></script>
+<script src="js/data/polandia.js"></script>
+<script src="js/data/jerman.js"></script>
+<script src="js/data/swiss.js"></script>
+<script src="js/data/italia.js"></script>
+<script src="js/data/eropa_tengah.js"></script>
+<script src="js/data/belanda.js"></script>
+<script src="js/data/belgia.js"></script>
+<script src="js/data/prancis.js"></script>
+<script src="js/data/spanyol.js"></script>
+<script src="js/data/portugal.js"></script>
+<script src="js/data/inggris.js"></script>
+<script src="js/data/irlandia.js"></script>
+<script src="js/data/eropa_barat.js"></script>
+<script src="js/data/denmark.js"></script>
+<script src="js/data/swedia.js"></script>
+<script src="js/data/norwegia.js"></script>
+<script src="js/data/finlandia.js"></script>
+<script src="js/data/islandia.js"></script>
+<script src="js/data/lituania.js"></script>
+<script src="js/data/latvia.js"></script>
+<script src="js/data/estonia.js"></script>
+<script src="js/data/eropa_utara_timur.js"></script>
+<script src="js/data/aceh.js"></script>
+<script src="js/data/sumut.js"></script>
+<script src="js/data/sumbar.js"></script>
+<script src="js/data/riau.js"></script>
+<script src="js/data/kepri.js"></script>
+<script src="js/data/jambi.js"></script>
+<script src="js/data/sumsel.js"></script>
+<script src="js/data/babel.js"></script>
+<script src="js/data/bengkulu.js"></script>
+<script src="js/data/lampung.js"></script>
+<script src="js/data/mesir.js"></script>
+<script src="js/data/maroko.js"></script>
+<script src="js/data/aljazair.js"></script>
+<script src="js/data/tunisia.js"></script>
+<script src="js/data/libya.js"></script>
+<script src="js/data/sudan.js"></script>
+<script src="js/data/mauritania.js"></script>
+<script src="js/data/nigeria.js"></script>
+<script src="js/data/ghana.js"></script>
+<script src="js/data/pantaigading.js"></script>
+<script src="js/data/senegal.js"></script>
+<script src="js/data/mali.js"></script>
+<script src="js/data/burkinafaso.js"></script>
+<script src="js/data/niger.js"></script>
+<script src="js/data/guinea.js"></script>
+<script src="js/data/guineabissau.js"></script>
+<script src="js/data/sierraleone.js"></script>
+<script src="js/data/liberia.js"></script>
+<script src="js/data/togo.js"></script>
+<script src="js/data/benin.js"></script>
+<script src="js/data/gambia.js"></script>
+<script src="js/data/tanjungverde.js"></script>
+<script src="js/data/kenya.js"></script>
+<script src="js/data/tanzania.js"></script>
+<script src="js/data/uganda.js"></script>
+<script src="js/data/ethiopia.js"></script>
+<script src="js/data/rwanda.js"></script>
+<script src="js/data/burundi.js"></script>
+<script src="js/data/somalia.js"></script>
+<script src="js/data/djibouti.js"></script>
+<script src="js/data/eritrea.js"></script>
+<script src="js/data/sudanselatan.js"></script>
+<script src="js/data/madagaskar.js"></script>
+<script src="js/data/mauritius.js"></script>
+<script src="js/data/komoro.js"></script>
+<script src="js/data/seychelles.js"></script>
+<script src="js/data/malawi.js"></script>
+<script src="js/data/mozambik.js"></script>
+<script src="js/data/zambia.js"></script>
+<script src="js/data/zimbabwe.js"></script>
+<script src="js/data/rdkongo.js"></script>
+<script src="js/data/repkongo.js"></script>
+<script src="js/data/kamerun.js"></script>
+<script src="js/data/gabon.js"></script>
+<script src="js/data/guineakhatulistiwa.js"></script>
+<script src="js/data/chad.js"></script>
+<script src="js/data/afrikatengah.js"></script>
+<script src="js/data/saotome.js"></script>
+<script src="js/data/angola.js"></script>
+<script src="js/data/afrikaselatan.js"></script>
+<script src="js/data/namibia.js"></script>
+<script src="js/data/botswana.js"></script>
+<script src="js/data/eswatini.js"></script>
+<script src="js/data/lesotho.js"></script>
+<script src="js/data/amerika_utara.js"></script>
+<script src="js/data/amerika_tengah.js"></script>
+<script src="js/data/karibia.js"></script>
+<script src="js/data/amerika_selatan.js"></script>
+<script src="js/data/australia_nz.js"></script>
+<script src="js/data/oseania_pasifik.js"></script>
+<script src="js/data/kepulauan_dunia.js"></script>
+<script src="js/data/rute.js"></script>
+<script src="js/data/armada_maglev.js"></script>
+<!-- Engine Simulasi & Renderer -->
+<script src="js/inti/kalender.js"></script>
+<script src="js/inti/cuaca.js"></script>
+<script src="js/inti/simpan.js"></script>
+<script src="js/inti/suara.js"></script>
+<script src="js/ekonomi/uang.js"></script>
+<script src="js/kereta/rute_rail.js"></script>
+<script src="js/kereta/fisika.js"></script>
+<script src="js/karier/mode_karier.js"></script>
+<script src="js/render/adegan.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
