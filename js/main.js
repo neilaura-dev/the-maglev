@@ -302,8 +302,8 @@
         tampilRingkasanTiba(hasil, labaAI, S.karier.tahap > tahapLama ? S.karier.tahap : -1);
       }
     } else {
-      // Saat menunggu di stasiun, jam dunia tetap berjalan pelan agar langit/cuaca tetap hidup
-      S.waktu.menit += dtReal * 0.65 * S.waktu.skala;
+      // Saat menunggu di stasiun, jam dunia ikut memakai skala yang sama (terasa jelas beda 1× vs 2×!)
+      S.waktu.menit += dtReal * (BASE_SIM_MULT / 60) * S.waktu.skala;
       while (S.waktu.menit >= 1440) {
         S.waktu.menit -= 1440;
         S.waktu.hari += 1;
@@ -738,7 +738,7 @@
     var slots = g.MAG_SIMPAN.daftarSlot();
     var html =
       '<div class="kartu"><div class="baris-kv"><span>Efek Suara & Dengung Maglev</span><button class="btn-aksi ' + (g.MAG_SUARA.apakahAktif() ? 'hijau' : 'netral') + '" id="bt-toggle-suara">' + (g.MAG_SUARA.apakahAktif() ? '🔊 Aktif' : '🔇 Bisu') + '</button></div>' +
-        '<div class="baris-kv"><span>Versi Game</span><b style="color:var(--cyan)">v4 (Rel Darat + Auto-Lanjut)</b></div>' +
+        '<div class="baris-kv"><span>Versi Game</span><b style="color:var(--cyan)">v5 (1×=4× · 2×=8× · Rel Darat · Auto-Lanjut)</b></div>' +
         '<div class="baris-kv"><span>Ulang Karier dari Awal</span><button class="btn-aksi merah" id="bt-reset-karier">🔄 Reset Karier Baru</button></div>' +
         '<p>Kontrol Keyboard: <b>W / ↑</b> Gas · <b>S / ↓</b> Rem · <b>Space</b> Darurat · <b>A</b> Otomatis · <b>H</b> Klakson · <b>1 / 2</b> Kecepatan waktu.</p></div>' +
       slots.map(function (sl) {
@@ -865,7 +865,16 @@
       showToast('Perjalanan dihentikan, kembali ke stasiun.');
     };
     document.querySelectorAll('.spd-btn').forEach(function (b) {
-      b.onclick = function () { if (S) S.waktu.skala = parseInt(b.dataset.spd, 10); };
+      b.onclick = function () {
+        if (!S) return;
+        var v = parseInt(b.dataset.spd, 10) === 2 ? 2 : 1;
+        S.waktu.skala = v;
+        document.querySelectorAll('.spd-btn').forEach(function (x) {
+          x.classList.toggle('aktif', parseInt(x.dataset.spd, 10) === v);
+        });
+        try { g.MAG_SIMPAN.simpan(1, S); } catch (e) {}
+        showToast(v === 2 ? '⏩ Kecepatan 2× (setara 8× lama · ~1,9 mnt game/dtk)' : '▶ Kecepatan 1× (setara 4× lama · ~1 mnt game/dtk)', 2200);
+      };
     });
 
     // Navigasi kanan
@@ -892,8 +901,8 @@
       else if (e.key === ' ') { e.preventDefault(); S.trip.ato = false; S.trip.notch = -5; }
       else if (e.key === 'a' || e.key === 'A') { S.trip.ato = !S.trip.ato; showToast(S.trip.ato ? 'ATO AKTIF' : 'MANUAL'); }
       else if (e.key === 'h' || e.key === 'H') { if (g.MAG_SUARA) g.MAG_SUARA.klakson(); }
-      else if (e.key === '1') S.waktu.skala = 1;
-      else if (e.key === '2') S.waktu.skala = 2;
+      else if (e.key === '1') { S.waktu.skala = 1; showToast('▶ Kecepatan 1× (setara 4× lama)', 1800); }
+      else if (e.key === '2') { S.waktu.skala = 2; showToast('⏩ Kecepatan 2× (setara 8× lama)', 1800); }
     });
 
     // Anti-mati saat tab di-background / HP tidak disentuh: re-acquire Wake Lock pada gesture & catch-up simulasi
